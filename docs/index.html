@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Open-Notebook Science Log — marcelolx/math</title>
-  <meta name="description" content="Progress log from marcelolx/math: 22 verified numerical physics & engineering entries, 13 independent cross-model peer reviews, and 3 synthesis monographs." />
+  <meta name="description" content="Progress log from marcelolx/math: 23 verified numerical physics & engineering entries, 14 independent cross-model peer reviews, and 3 synthesis monographs." />
   <style>
     :root {
       --bg: #faf9f6;
@@ -221,6 +221,7 @@
     <div class="nav">
       <a class="brand" href="./">marcelolx / math</a>
       <div class="nav-links">
+        <a href="#milestone-10">Milestone 10</a>
         <a href="#milestone-9">Milestone 9</a>
         <a href="#milestone-8">Milestone 8</a>
         <a href="#milestone-7">Milestone 7</a>
@@ -239,17 +240,52 @@
 
   <main>
     <article>
-      <div class="meta">Progress Log &middot; Updated 2026-11-27 &middot; Open-Notebook Science</div>
-      <h1>22 Verified Entries, 13 Adversarial Peer Reviews, and What Broke Along the Way</h1>
+      <div class="meta">Progress Log &middot; Updated 2026-11-28 &middot; Open-Notebook Science</div>
+      <h1>23 Verified Entries, 14 Adversarial Peer Reviews, and What Broke Along the Way</h1>
       <p class="subtitle">
         An open, reproducible computational-physics notebook across rocket combustion, plasma nozzles, and renewable power grids—where every formula is cross-checked against PDEs, archived with independent audit receipts, and gated by automated repo checks.
       </p>
 
       <div class="stats">
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Research Tracks</span></div>
-        <div class="stat"><span class="stat-num">22</span><span class="stat-lbl">Verified Entries</span></div>
-        <div class="stat"><span class="stat-num">13</span><span class="stat-lbl">Peer Reviews</span></div>
+        <div class="stat"><span class="stat-num">23</span><span class="stat-lbl">Verified Entries</span></div>
+        <div class="stat"><span class="stat-num">14</span><span class="stat-lbl">Peer Reviews</span></div>
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Syntheses</span></div>
+      </div>
+
+      <h2 id="milestone-10">Milestone 10 Update: 3D No-Slip Baffle Wakes, Azimuthal Stokes Convergence, Marginal 5% <em>1T1L</em> Basin &amp; Subcritical <em>k</em> = 0 Bell Chugging (<code>017</code>)</h2>
+      <p>
+        <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/entries/017-3d-noslip-wakes-bell-quench.md">Entry <code>017</code></a> adds <strong>3D adiabatic no-slip partial-span baffle walls</strong> (curved-bell conservation <code>1.14&times;10<sup>&minus;16</sup></code> mass / <code>2.85&times;10<sup>&minus;16</sup></code> energy) and an exact 5-fold sector-symmetric Local Time-Stepping (LTS) steady-wake relaxer (<code>rhs_max = 7.09&times;10<sup>&minus;10</sup>&ndash;9.80&times;10<sup>&minus;10</sup></code>, matching globally stepped wakes to <code>1.93&times;10<sup>&minus;9</sup></code> in 3.77&times; fewer iterations) to our metric-corrected 3D smooth curved bell, while tackling Entry <code>016</code>&rsquo;s remaining <code>bell_tri50_1T</code> (5.49%) and <code>st1T</code> (4.25%) limit cycles.
+      </p>
+      <p>
+        Independent read-only <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-14-rocket-017.md"><strong>Peer Review #14</strong></a> (Claude, 40 fresh 3D NS runs to <em>t</em> = 220) sharpened every headline claim into much cleaner physics. First, opening the inner hub (<em>r<sub>b</sub></em> = 0.42) genuinely redirects <strong>+5.96% &rarr; +7.33%</strong> (straight <em>n</em><sub>&theta;</sub> = 40/60/80) and <strong>+6.74% &rarr; +7.95%</strong> (bell <em>n</em><sub>&theta;</sub> = 40/60) extra axial mass flux into the open core (&eta; &lt; 0.42), while matched-band (&eta; &ge; 0.42) shroud wake minima equal full-span blades and thin monotonically with <em>n</em><sub>&theta;</sub>. Second, refining <em>n</em><sub>&theta;</sub> = 40 &rarr; 60 &rarr; 80 cuts the straight-cylinder no-slip <em>1T</em> increment from coarse +11.43% (65.8% mean-wake modification / 34.2% wall shear in a base-forced 2&times;2 split) to +5.30% &rarr; +3.39%, Richardson-extrapolating (<em>p</em> = 2.44) to <strong>&Delta;&alpha;<sub>&infin;</sub> = &minus;0.00192 (&approx; +1.44%)</strong>&mdash;closely matching the exact analytic blade Stokes boundary-layer integral <strong>&minus;0.00274</strong> (bell <code>tri50_clip</code> drops +20.51% &rarr; +13.99% at <em>n</em><sub>&theta;</sub> = 60, and adding the missing exact one-sided wall normal stress &tau;<sub>&theta;&theta;</sub> on baffle faces drops the slip-bell equilibrium floor from <code>2.02&times;10<sup>&minus;12</sup></code> to <code>5.41&times;10<sup>&minus;15</sup></code>, no-slip <code>1.23&times;10<sup>&minus;20</sup></code>). Thus 3D partial-span no-slip baffles avoid 2D Entry <code>011</code>&rsquo;s &minus;18&ndash;19% wake penalty and converge to mild <em>O</em>(+1.5&ndash;2%) Stokes damping.
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-noslip-wakes-convergence.png" alt="Smooth-bell 3D no-slip wake profile, azimuthal grid convergence to analytic blade Stokes damping, and base-forced 2x2 mean-wake vs wall-shear split" />
+        <figcaption>
+          <strong>Entry <code>017</code> (Exp 1 &amp; 2, hardened per Peer Review #14):</strong> Smooth-bell 3D no-slip wake at <em>x</em> = <em>L<sub>b</sub></em> showing +6.7% core-bypass redirection (left), azimuthal refinement <em>n</em><sub>&theta;</sub> = 40/60/80 converging straight &Delta;&alpha; down to &minus;0.0019 vs. exact analytic blade Stokes &minus;0.0027 (middle), and the base-forced 2&times;2 decomposition showing 64&ndash;73% of the coarse <em>n</em><sub>&theta;</sub> = 40 increment is mean-wake modification (right).
+        </figcaption>
+      </figure>
+      <p>
+        Using discretely orthonormal Parseval projections (verified &sum;<em>PE<sub>m</sub></em>/<em>PE</em><sub>ch</sub> = 0.9989 &le; 1.0), we explicitly identified the mixed <strong><em>1T1L</em></strong> mode (<em>J</em><sub>1</sub>(<em>s</em><sub>11</sub><em>r</em>)cos(&pi;<em>x</em>/<em>L<sub>a</sub></em>)<em>e</em><sup><em>i</em>&theta;</sup>) as carrying 82&ndash;92% of late potential energy in <em>1T</em>-family runs. Combining zero-volume <em>n</em><sub>cav</sub> = 5 Nodal Mid-Ring segmentation (&minus;0.0575 &rarr; &minus;0.1049) with sector-clipped wide-mouth ports (|&Delta;&theta;| &lt; &pi;/5, &sigma;<sub>o</sub> = 0.24) creates a <strong>marginal 5.0% point-design basin</strong> at <em>A</em><sub>0</sub> = 0.04: removing the hard clip alone (<code>clp_noclip</code>: 5.26%, +0.0117) or restoring tight &sigma;<sub>o</sub> = 0.14 alone (<code>clp_so14</code>: 2.36%, +0.0034) breaks quench into growing <em>1T1L</em>, and 5.0% slip at <em>A</em><sub>0</sub> = 0.06 regrows to 3.85% as a coupled <em>1T</em> + <em>1T1L</em> state (<code>slope_1t_last20 = +0.0113</code>), whereas widening cavity volume to 6.0% clears <em>A</em><sub>0</sub> = 0.06 cleanly (0.022% at <em>t</em> = 140).
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-1t1l-sector-clip.png" alt="Linear bell 1T port-footprint decomposition and marginal 5 percent quench basin with explicit 1T1L cascade" />
+        <figcaption>
+          <strong>Entry <code>017</code> (Exp 3, hardened per Peer Review #14):</strong> Linear port-footprint decomposition showing narrowing or hard-clipping each recover linear <em>1T</em> margin (left), and nonlinear <em>A</em><sub>0</sub> = 0.04/0.06 basin proving both hard clip and &sigma;<sub>o</sub> = 0.24 are individually required at 5.0% to stop <em>1T1L</em> regrowth while 5.0% slip/no-slip quench to <em>t</em> = 220 and 6.0% quenches <em>A</em><sub>0</sub> = 0.06 (right).
+        </figcaption>
+      </figure>
+      <p>
+        Extended to <em>t</em> = 220 (and <em>t</em> = 200 on refined 36&times;12&times;40), 5.0% <code>tri50_clip</code> <strong>permanently quenches all five acoustic modes (<code>spin_1T</code>, <code>stand_1T</code>, <code>spin_2T</code>, <code>1R</code>, <code>1L</code>)</strong> at &psi; = 0.25 under BOTH slip (<code>1T</code> at <em>t</em> = 220: 0.073%, <code>slp_1T1L = &minus;0.0195</code>) and converged 3D no-slip wakes (<code>1T</code> at <em>t</em> = 220: 0.007%; refined 36&times;12&times;40 <code>1T</code> at <em>t</em> = 200: 0.018%, <code>slp_1T1L = &minus;0.0336</code>, plus <code>st1T</code> 0.031% and <code>1L</code> 0.024%). Remarkably, adding the dedicated <code>bulk_k0</code> audit requested by Review #14 uncovered a brand-new 3D mechanism: even though the smooth curved bell at &psi; = 0.25 is <strong>strictly linearly stable to bulk chugging (<code>&alpha;_k0 = &minus;0.0157</code>)</strong>, a direct <em>A</em><sub>0</sub> = 0.04 <code>bulk_k0</code> bomb <strong>subcritically triggers 99.9% pure <em>k</em> = 0 chugging</strong> across slip (12.31% end), no-slip (11.94% end), and 36&times;12&times;40 (4.50% late, +0.0105)&mdash;which is cleanly quenched by stiffening the feed to <strong>&psi; = 0.35 (0.117% end, slope &minus;0.0258, 3,033&times; energy cut)</strong>.
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-bell-5mode-k0-audit.png" alt="5-acoustic-mode smooth-bell quench vs direct k=0 subcritical chugging at psi=0.25 and quench at psi=0.35, plus refined 36x12x40 t=200 audit" />
+        <figcaption>
+          <strong>Entry <code>017</code> (Exp 4, hardened per Peer Review #14):</strong> Permanent 5-acoustic-mode quench at &psi; = 0.25 contrasted against direct <em>A</em><sub>0</sub> = 0.04 <code>bulk_k0</code> subcritical chugging at &psi; = 0.25 (11.94%) and clean quench at &psi; = 0.35 (0.117%, left), plus refined 36&times;12&times;40 verification to <em>t</em> = 200 showing explicit <em>PE</em><sub>1T1L</sub> decay (&minus;0.034) alongside the fixed slip (5.4&times;10<sup>&minus;15</sup>) and no-slip (1.2&times;10<sup>&minus;20</sup>) equilibrium floors (right).
+        </figcaption>
+      </figure>
+      <div class="callout">
+        <strong>Archived Audit Receipt:</strong> Full verbatim independent audit report archived at <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-14-rocket-017.md">Peer Review #14 (<code>017</code>, commit <code>d5f6e39</code>)</a> and synthesized in <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/SYNTHESIS.md">Law #20 &amp; Dead End #19</a>.
       </div>
 
       <h2 id="milestone-9">Milestone 9 Update: Physical Crocco&ndash;Cheng Feed Chugging, Indirect Entropy&ndash;Chug Coupling &amp; Tri-Band 3D Faceplate (<code>016</code>)</h2>
@@ -597,7 +633,7 @@ uv run python plasma-nozzles/sim/exp001_mhd_kelvin_helmholtz.py
 uv run python grid-stability/sim/exp001_gfm_placement_and_saturation.py</code></pre>
 
       <p>
-        Next up: closing the remaining reduced <em>1T</em> cycle inside the metric-corrected true-3D smooth curved bell (5.49% spin / 4.25% stand) via segmented Nodal Mid-Ring + shroud tuning and converged 3D no-slip viscous baffle wakes (testing Entry <code>011</code>&rsquo;s 18&ndash;19% 2D wake penalty in full 3D, <code>rocket-combustion/017</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
+        Next up: mapping Entry <code>017</code>&rsquo;s subcritical <em>k</em> = 0 bell-chugging fold (&psi; &isin; [0.25, 0.35]) alongside no-slip outer chamber/nozzle walls, stretched axial grids resolving the faceplate Stokes layer, and Noiray&ndash;Schuermans stochastic turbulence triggering in the quenched 3D smooth bell (<code>rocket-combustion/018</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
       </p>
 
       <footer>
