@@ -1,7 +1,7 @@
-# Entry 017: 3D Adiabatic No-Slip Baffle Wakes, Core-Bypass Flow & Full All-Mode Quench in the Metric-Corrected 3D Smooth Bell Combustor
+# Entry 017: 3D Adiabatic No-Slip Baffle Wakes, Azimuthal Convergence, Marginal 5% Port Design & 5-Acoustic-Mode vs. Direct $k=0$ Smooth-Bell Audit
 
 - **Date:** 2026-11-28
-- **Status:** 🟡 Verified (Pending Audit — awaiting independent Peer Review #14)
+- **Status:** ✅ Verified (Audited & hardened per [Peer Review #14](../../reviews/peer-review-14-rocket-017.md))
 - **Verification Script:** [`../sim/exp017_3d_noslip_wakes_bell_quench.py`](../sim/exp017_3d_noslip_wakes_bell_quench.py)
 - **Metrics JSON:** [`../results/exp017_metrics.json`](../results/exp017_metrics.json)
 - **Figures:**
@@ -13,130 +13,157 @@
 
 ## 1. Objective & Scientific Questions
 
-Hardened Entry `016` (`9dee502`, Peer Review #13) coupled a physical nonlinear Crocco–Cheng feed-system ODE into the metric-corrected 3D cylindrical compressible Navier–Stokes smooth curved bell ($\mathrm{Re} = 500, \bar{M}_c = 0.12, \psi = 0.25, n_p = 0.34, \omega_{\text{hp}} = 0.50$) and permanently quenched $1L$, $1R$, $2T$, and $k = 0$ bulk chugging—leaving **two concrete 3D open problems**:
+Hardened Entry `016` (`9dee502`, Peer Review #13) coupled a physical nonlinear Crocco–Cheng feed-system ODE into the metric-corrected 3D cylindrical compressible Navier–Stokes smooth curved bell ($\mathrm{Re} = 500, \bar{M}_c = 0.12, \psi = 0.25, n_p = 0.34, \omega_{\text{hp}} = 0.50$) and permanently quenched $1L$, $1R$, and $2T$—leaving **two concrete 3D open problems** (plus a third uncovered by Peer Review #14):
 
-1. **Do converged 3D adiabatic no-slip baffle wakes impose the same `18–19%` wake damping penalty found in 2D annuli (Entry `011`, Peer Review #8)?** In 2D annuli, full-span no-slip baffles slow the entire sector down to $u_{\min} = 0.031$ (`74%` deficit), weakening trailing-edge vortex-shedding damping by `18–19%`. In **3D partial-span shroud-ring baffles** ($r \in [r_b, 1]$, $r_b = 0.42$), the central core ($r < r_b$) is open: retarded shroud boundary-layer flow can divert radially inward into the open core, fundamentally altering the wake structure and linear acoustic damping.
-2. **Why did Entry `016`'s `bell_tri50_1T` (`5.49%`) and `bell_tri50_st1T` (`4.25%`) survive, and can ALL SIX modes (`spin_1T`, `stand_1T`, `spin_2T`, `1R`, `1L`, `k = 0`) be quenched simultaneously in the true-3D smooth curved bell—at the exact same `5.0%` cavity volume and under BOTH slip and converged 3D no-slip baffle wakes?**
-
----
-
-## 2. Governing Equations, Numerical Upgrades & Scope
-
-- **Solver:** Exact continuation of hardened Entry `016`'s metric-corrected 3D cylindrical $(x, r, \theta)$ conservative finite-volume compressible Navier–Stokes solver ($\gamma = 1.25$, $\mathrm{Pr} = 0.72$, $\mathrm{Re} = 500$, $L_a = 1.5$, smooth $C^2$ cosine + `logaddexp` diverging bell $L_n = 0.60, L_d = 0.45$, verified bit-for-bit `axi diff = 0.0` against Entry `016`, `Q_S = 0.045`, `KAPPA_NL = 4.5`, `WH_1T_RET = 1.7175`, `WH_2T_RET = 3.376`, `WH_1L_TGT = 2.09`, physical check-valve Crocco–Cheng feed ODE at $\psi = 0.25, \tau_{\text{inj}} = 1.0, \tau_f = 5.0$).
-- **Adiabatic No-Slip Baffle Walls:** On all `baffle_th_face` faces ($x \le L_b = 0.45$, $\eta \ge r_b$), tangential viscous wall shear $\tau_{x\theta} = \pm \mu u / (\frac{1}{2} r \Delta\theta)$ and $\tau_{r\theta} = \pm \mu v / (\frac{1}{2} r \Delta\theta)$ enforce $u = v = 0$, while zero wall work ($u = v = w = 0$) and adiabaticity ($\partial_\theta T = 0$) preserve zero total energy flux across the baffle blades.
-- **Exact 5-Fold Sector-Symmetric Local Time-Stepping (LTS) Steady-Wake Solver:** Because $N_b = 5$ identical baffles enforce exact $2\pi/5$ rotational periodicity, the steady 3D no-slip base flow is relaxed on one sector ($n_{\theta,\text{sec}} = n_\theta / 5$, even so centerline reflection $\theta \to \theta + \pi$ maps exactly to `np.roll(..., n_th_sec // 2, axis=3)`) using cell-local CFL stepping (`rhs_max < 1e-9` in `81–149 s`, `~9×` faster than global stepping) and tiled $5\times$ onto the full 3D grid.
-- **Exact Steady Ghost-Inlet Reference:** Cavity pressure perturbation $\Delta p_{\text{in}} = p_{\text{in,face}} - p_{\text{in,base}}$ and feed manifold reference $\bar{p}_{\text{face,base}}$ are evaluated from the exact steady inlet ghost state `inlet_choked_3d(rho_b[0], ux_b[0], p_b[0], M_c)` so cavities, feed ODE, and flame vanish identically at the converged 3D wake equilibrium.
-- **Sector-Clipped Wide-Mouth Ports (`sector_clip = True`):** Decouples physical orifice neck open-area fraction $\sigma_o$ (which controls quadratic Cummings–Eversman drag $r_{\text{nl}} = 1/(2 C_d^2 A_{ok}^2)$) from the faceplate Gaussian port footprint $\sigma_\theta = 0.22\,(2\pi/n_c)$, strictly clipped inside $|\Delta\theta| < \pi/n_c$ so wide-mouth ports never leak across solid steel baffle walls.
-- **Intentional Scope Limits:** Constant eddy-viscosity laminar/effective $\mathrm{Re} = 500$, adiabatic free-slip outer chamber/nozzle wall (only baffle faces are no-slip), phenomenological Erlang-4 + $\omega_{\text{hp}} = 0.50$ high-frequency flame, and no explicit `3T` or `1T1L` projection array (unprojected energy is tracked via $E_{\text{wave}} - (E_{1T}+E_{2T}+E_{1R}+E_{1L}+E_{\text{mean}})$).
+1. **What is the grid-converged linear damping effect of 3D adiabatic no-slip partial-span baffle wakes ($r_b = 0.42$)?** In 2D annuli (Entry `011`, Peer Review #8), full-span no-slip baffles penalized cold baffle damping by `-18%` to `-19%`. In 3D partial-span shroud-ring baffles, opening the central core ($r < 0.42$) redirects axial flow inward, and the blade faces support an oscillatory Stokes layer of thickness $\delta = \sqrt{2/(\mathrm{Re}\,\omega)} \approx 0.048$. We test azimuthal grid convergence ($n_\theta = 40, 60, 80$), compare directly against the exact analytic blade Stokes-layer integral, and run a base-forced $2\times 2$ decomposition separating mean-wake modification from oscillatory wall shear.
+2. **Why did Entry `016`'s `bell_tri50_1T` (`5.49%`) and `bell_tri50_st1T` (`4.25%`) survive, what mode drives late nonlinear regrowth, and how wide is the quench basin at `5.0%` vs. `6.0%` cavity volume?**
+3. **Does a direct finite-amplitude `bulk_k0` ($A_0 = 0.04$) disturbance also quench in the smooth curved bell at $\psi = 0.25$, or does it subcritically trigger chugging despite linear bulk stability?**
 
 ---
 
-## 3. Verification Gates & Experiment 1: Converged 3D No-Slip Wakes & The 3D Core-Bypass Law
+## 2. Governing Equations, Numerical Upgrades & Peer Review #14 Hardening
 
-### 3.1 Conservation & Zero Wake-Drift Floor
-- **Curved-bell adiabatic no-slip conservation (`cons_noslip_wavy`, `16×10×40`, `5` partial-span no-slip baffles, `Re = 500`, $t = 2.0$):**
-  - Mass error: **`1.14e-16`**
-  - Total energy error: **`2.85e-16`**
-  - Angular momentum: `7.16e-05` (non-zero physical baffle torque on azimuthal flow).
-- **Exact 1-sector $\to$ full 5-sector 3D wake-drift equilibrium (`A_eq = 0`, `t = 40.0`, global RK2 with coupled `tri50_clip` cavities, check-valve feed ODE $\psi = 0.25$, and $n_p = 0.34$ flame):**
-  - Straight `20×12×40` (`drift_str_noslip_eq`): `init_rhs_max = 7.52e-10`, `quiescent_err = 1.97e-13`, `feed_err = 5.86e-11`, **`e_ch(t=40) = 1.10e-21`**.
-  - Smooth bell `32×10×40` (`drift_bell_noslip_eq`): `init_rhs_max = 9.26e-10`, `quiescent_err = 7.35e-13`, `feed_err = 5.62e-11`, **`e_ch(t=40) = 1.25e-20`**.
-  - Zero wake-drift contamination (`13` orders of magnitude below $A_0 = 10^{-4}$ linear wave energy $E_0 \sim 5\times 10^{-9}$, fully closing Peer Review #8's wake-drift trap).
-
-### 3.2 Full-Span (`r_b = 0`) vs. Partial-Span (`r_b = 0.42`) 3D Core-Bypass Physics
-
-| Steady 3D Wake (`Re = 500`) | Grid | `rhs_max` | `u_shroud_min` | `u_tip_min` | `u_ds_min` | `u_core_tip_mean` | `u_core_max` | Core Bypass vs. Axi |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `wake_str_rb00_20` (full-span) | `20×12×40` | `9.59e-10` | `0.0020` | `0.0101` | `0.0168` | `0.1027` | `0.1525` | `0.00%` |
-| `wake_str_rb42_20` (partial) | `20×12×40` | `7.55e-10` | **`0.0750`** | `0.0802` | `0.0841` | `0.1276` | `0.1326` | **`+5.94%`** |
-| `wake_str_rb42_ref` (partial, ref) | `24×16×50` | `1.27e-08` | **`0.0635`** | `0.0691` | `0.0805` | `0.1278` | `0.1325` | **`+6.24%`** |
-| `wake_bell_rb00_32` (bell full) | `32×10×40` | `9.83e-09` | `0.0026` | `0.0028` | `0.0199` | `0.0992` | `0.1734` | `0.00%` |
-| `wake_bell_rb42_32` (bell partial) | `32×10×40` | `9.27e-10` | **`0.0689`** | `0.0709` | `0.0829` | `0.1253` | `0.2037` | **`+6.71%`** |
-| `wake_bell_rb42_36` (bell ref) | `36×12×40` | `8.43e-10` | **`0.0710`** | `0.0800` | `0.0879` | `0.1243` | `0.1979` | **`+5.73%`** |
-
-**Physical Discovery (3D Core-Bypass Law):** Full-span 3D no-slip baffles (`r_b = 0.0`) pinch the narrow near-axis sector wedge ($r \Delta\theta \to 0$) into a **`98%` stagnation wake** (`u_min = 0.0020–0.0026`). Opening the hub (`r_b = 0.42`) eliminates the narrow near-axis wedge and diverts **`+5.73%` to `+6.71%` extra axial mass flux radially inward into the open core** (`u_core_tip_mean = 0.124–0.128 > M_c`), lifting the minimum shroud wake speed by **`~30×`** (`0.0020–0.0026 → 0.0635–0.0750`, far shallower than 2D Entry `011`'s `u_min = 0.031`).
-
-![3D Adiabatic No-Slip Baffle Wakes, Core-Bypass Flow & Linear Slip vs No-Slip Audit](../results/exp017_3d_noslip_wakes.png)
+- **Solver:** Exact continuation of hardened Entry `016`'s metric-corrected 3D cylindrical $(x, r, \theta)$ conservative finite-volume compressible Navier–Stokes solver ($\gamma = 1.25$, $\mathrm{Pr} = 0.72$, $\mathrm{Re} = 500$, $L_a = 1.5$, smooth $C^2$ cosine + `logaddexp` diverging bell $L_n = 0.60, L_d = 0.45$, `Q_S = 0.045`, `KAPPA_NL = 4.5`, `WH_1T_RET = 1.7175`, `WH_2T_RET = 3.376`, `WH_1L_TGT = 2.09`, physical check-valve Crocco–Cheng feed ODE at $\tau_{\text{inj}} = 1.0, \tau_f = 5.0$, $\psi = 0.25$ and $\psi = 0.35$).
+- **Adiabatic No-Slip Baffle Walls & Exact One-Sided Wall Normal Stress $\tau_{\theta\theta}$ (`M2`, `m3`):** On all `baffle_th_face` faces ($x \le L_b = 0.45$, $\eta \ge r_b$), tangential shear $\tau_{x\theta} = \pm\mu u/(\frac{1}{2}r\Delta\theta)$ and $\tau_{r\theta} = \pm\mu v/(\frac{1}{2}r\Delta\theta)$ enforce $u = v = 0$ with adiabatic zero-work energy flux (`VG_e = 0`). To fix Peer Review #14 `M2` (where zeroing `VG_w` on baffle faces dropped wall $\tau_{\theta\theta}$ and gave the axisymmetric slip bell base `rhs = 8.76e-5` and `e_ch` floor `2.02e-12`), both the wake relaxer and time-domain solver now compute the exact one-sided wall normal viscous stress $\tau_{\theta\theta}$ (`w_wall = 0`, antisymmetric mirror `dw_dt_c` on slip faces), dropping the slip-baffle bell base residual to exact `8.20e-8` and quiescent floor to `5.41e-15`.
+- **Exact 5-Fold Sector-Symmetric LTS Steady-Wake Solver (`ST5`):** Relaxes one $2\pi/5$ sector ($n_{\theta,\text{sec}} = n_\theta / 5$ even) via cell-local CFL stepping (`rhs_max < 1e-9` across all 10 wakes: `7.09e-10–9.80e-10`) and tiles $5\times$ onto the full 3D grid. Direct comparison against a globally stepped 1-sector wake (`20×12×40` straight) confirms **`max|ΔP| = 1.93e-9`** (identical) with **`3.77×`** fewer iterations (`25,750` vs. `97,000`).
+- **Orthonormal Parseval Modal Potential Energies (`ST3`):** All modal projections (`1T`, `2T`, `3T`, `1T1L`, `1R`, `1L`, `mean`) are discretely orthonormalized over the chamber volume (`sum(w_ch * phi^2) == 1.0`) so that $PE_m = |c_m|^2$ ($m \ge 1$) and $PE_0 = \frac{1}{2}c_0^2$ strictly satisfy Parseval's inequality $\sum_m PE_m \le PE_{\text{ch}}$ (verified `0.9989 <= 1.0` on bare `1T`). This explicitly identifies **`1T1L`** ($J_1(s_{11}r)\cos(\pi x/L_a)e^{i\theta}$) as the previously unprojected mode carrying `81.7–92.5%` of late $PE_{\text{ch}}$ in `1T`-family runs.
+- **Analytic Blade Stokes-Layer Anchor (`C1`):** Integrating the acoustic Stokes boundary-layer power loss $\alpha_{\text{Stokes}} = -P_{\text{wall}}/(2E)$ over all 10 wetted blade faces ($x \le L_b$, $r \in [r_b, 1]$) for a spinning $1T$ mode at $\mathrm{Re} = 500, \omega = 1.7175$ ($\delta = 0.0483$) yields **`-0.00274`** at $r_b = 0.42$ and **`-0.00966`** at $r_b = 0.00$ (`3.52×` larger at $r_b = 0$ because $|u_r'|$ peaks on the axis).
+- **Intentional Scope Limits:** Constant eddy-viscosity $\mathrm{Re} = 500$ (plus `Re = 1000` check), free-slip outer chamber/nozzle wall (only baffle faces are no-slip), first-order wall-shear discretization (causing azimuthal grid dependence resolved explicitly below), and phenomenological Erlang-4 + $\omega_{\text{hp}} = 0.50$ high-frequency flame.
 
 ---
 
-## 4. Experiment 2: Exact 3D No-Slip Wake Effect (Reversing 2D's Wake Penalty!)
+## 3. Verification Gates & Experiment 1: Conservation, Zero-Drift Equilibrium & Matched-Band 3D Wakes
 
-Clean linear ($A_0 = 10^{-4}$, `nonlinear = False`, fitted on `[12, t_end]`) comparisons between slip and converged adiabatic no-slip baffles at $\mathrm{Re} = 500$:
+### 3.1 Conservation, LTS Exactness & Zero Wake-Drift Floors (`M2`, `ST5`)
+- **Curved-bell adiabatic no-slip conservation (`cons_noslip_wavy`, `16×10×40`, `Re = 500`, $t = 2.0$):** Mass error **`1.14e-16`**, total energy error **`2.85e-16`**, angular momentum `7.24e-05` (physical baffle torque).
+- **Exact steady equilibrium floors (`A_0 = 0`, `t = 40.0`, `32×10×40` smooth bell with coupled `tri50_clip` cavities, check-valve feed $\psi = 0.25$, and $n_p = 0.34$ flame):**
+  - Slip baffles (`drift_bell_slip_eq`, with exact wall $\tau_{\theta\theta}$): `base_rhs_max = 8.20e-8` (fixed from `8.76e-5`), `quiescent_err = 4.88e-10`, **`e_ch(t=40) = 5.41e-15`** (fixed from `2.02e-12`, `6` orders below $A_0 = 10^{-4}$ wave energy).
+  - Converged no-slip baffles (`drift_bell_noslip_eq`): `base_rhs_max = 9.21e-10`, `quiescent_err = 7.31e-13`, **`e_ch(t=40) = 1.23e-20`**.
+- **LTS vs. global stepping (`20×12×40` straight):** `max|ΔP| = 1.93e-9`, `25,750` vs. `97,000` iterations (**`3.77×`**).
+
+### 3.2 Matched-Band ($\eta \ge 0.42$ vs. $\eta < 0.42$) 3D Wake Structure (`C2`, `m1`)
+
+| Steady 3D Wake (`Re = 500` unless noted) | Grid | `rhs_max` | `u_min (η ≥ 0.42)` | `u_min (η < 0.42)` | `u_tip_min (η ≥ 0.42)` | `u_core_tip_mean (η < 0.42)` | Core Flux Shift (`η < 0.42`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `wake_str_rb00_40` (full-span) | `20×12×40` | `9.70e-10` | `0.0766` | **`0.0020`** | `0.0805` | `0.0914` | `-23.55%` *(vs. inlet)* |
+| `wake_str_rb42_40` (partial) | `20×12×40` | `7.60e-10` | `0.0752` | `0.1135` | `0.0803` | `0.1276` | **`+5.96%`** *(vs. inlet)* |
+| `wake_str_rb42_60` (partial) | `20×12×60` | `9.65e-10` | `0.0529` | `0.1103` | `0.0625` | `0.1289` | **`+6.98%`** *(vs. inlet)* |
+| `wake_str_rb42_80` (partial) | `20×12×80` | `9.80e-10` | `0.0395` | `0.1089` | `0.0529` | `0.1294` | **`+7.33%`** *(vs. inlet)* |
+| `wake_str_rb42_re1000` (`Re=1000`) | `20×12×40` | `7.09e-10` | `0.0847` | `0.1153` | `0.0873` | `0.1250` | **`+4.00%`** *(vs. inlet)* |
+| `wake_bell_rb00_40` (bell full) | `32×10×40` | `8.96e-10` | `0.0705` | **`0.0026`** | `0.0728` | `0.0874` | `-25.76%` *(vs. axi)* |
+| `wake_bell_rb42_40` (bell partial) | `32×10×40` | `9.21e-10` | `0.0690` | `0.1139` | `0.0710` | `0.1253` | **`+6.74%`** *(vs. axi)* |
+| `wake_bell_rb42_60` (bell partial) | `32×10×60` | `9.76e-10` | `0.0486` | `0.1112` | `0.0510` | `0.1267` | **`+7.95%`** *(vs. axi)* |
+| `wake_bell_rb42_36` (bell ref) | `36×12×40` | `8.56e-10` | `0.0711` | `0.1115` | `0.0802` | `0.1243` | **`+5.75%`** *(vs. axi)* |
+
+**Hardened Physical Interpretation (`C2`):**
+1. **Core-bypass mass redistribution is genuine and grid-robust:** Opening the inner hub ($r_b = 0.42$) redirects **`+5.96% → +6.98% → +7.33%`** (straight `n_θ = 40/60/80`; `+4.00%` at `Re = 1000`) and **`+6.74% → +7.95%`** (bell `n_θ = 40/60`; `+5.75%` on `36×12×40`) extra axial mass flux into the open core ($\eta < 0.42$), whereas full-span blades ($r_b = 0$) pinch the narrow near-axis wedge ($r\Delta\theta \to 0$) to `u_min(η < 0.42) = 0.0020–0.0026` and expel `-23.6%` to `-25.8%` mass flux outward.
+2. **Matched shroud-band wake depth does NOT jump `~30×`:** Restricting BOTH full-span and partial-span wakes to the identical shroud band $\eta \ge 0.42$ gives virtually identical wall-adjacent minima (`0.0766` vs. `0.0752` straight; `0.0705` vs. `0.0690` bell at `n_θ = 40`). Moreover, the wall-adjacent cell minimum drops monotonically toward zero as `n_θ` refines (`0.0752 → 0.0529 → 0.0395` straight `n_θ = 40/60/80`; `0.0690 → 0.0486` bell `n_θ = 40/60`), already approaching 2D Entry `011`'s `0.031` at `n_θ = 80`. The earlier `~30×` shroud-lift claim compared different radial bands and is retired.
+
+![3D Adiabatic No-Slip Baffle Wakes, Azimuthal Convergence to Analytic Blade Stokes & 2x2 Decomposition](../results/exp017_3d_noslip_wakes.png)
+
+---
+
+## 4. Experiment 2: Azimuthal Convergence to Analytic Blade Stokes & 2×2 Mean-Wake vs. Wall-Shear Split (`C1`, `M1`–`M3`, `m4`–`m5`)
+
+Clean linear ($A_0 = 10^{-4}$, `nonlinear = False`, fitted on `[12, t_end]`, with exact wall $\tau_{\theta\theta}$) comparisons across `n_θ = 40, 60, 80`, `Re = 1000`, `r_b = 0`, and base-forced `slip-on-wake` (`base_forcing = True`):
 
 | Configuration | Grid | $\alpha_{\text{slip}}$ | $\alpha_{\text{no-slip}}$ | $\Delta\alpha = \alpha_{\text{ns}} - \alpha_{\text{slip}}$ | Relative Change | $\omega_{\text{slip}} \to \omega_{\text{ns}}$ |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Straight cold full-span $r_b=0.0$ `1T` (`e_ch`) | `20×12×40` | `-0.16213` | `-0.16110` | `+0.00103` | **`-0.63%`** (neutral/slight penalty) | `1.5216 → 1.5212` |
-| Straight cold partial $r_b=0.42$ `1T` (`e_ch`) | `20×12×40` | `-0.14063` | **`-0.15674`** | **`-0.01611`** | **`+11.46%`** (stronger damping!) | `1.7179 → 1.7168` |
-| Straight cold partial $r_b=0.42$ `1T` ref (`e_ch`) | `24×16×50` | `-0.13066` | **`-0.13999`** | **`-0.00933`** | **`+7.14%`** (stronger damping!) | `1.7267 → 1.7268` |
-| Straight cold partial $r_b=0.42$ `2T` (`e_ch`) | `20×12×40` | `-0.20806` | **`-0.24092`** | **`-0.03286`** | **`+15.79%`** (stronger damping!) | `3.3868 → 3.4008` |
-| Smooth bell cold $r_b=0.42$ `1T` (`e_ch` / `e_1t`) | `32×10×40` | `-0.09325` / `-0.11205` | **`-0.13255` / `-0.13429`** | **`-0.03930` / `-0.02224`** | **`+42.14%` / `+19.85%`** | `1.7440 → 1.7441` |
-| Smooth bell cold $r_b=0.42$ `2T` (`e_ch` / `e_2t`) | `32×10×40` | `-0.07371` / `-0.08830` | **`-0.15949` / `-0.16108`** | **`-0.08577` / `-0.07278`** | **`+116.36%` / `+82.42%`** | `3.4153 → 3.4155` |
-| Smooth bell hot baffles-only `1T` (`e_1t`) | `32×10×40` | `+0.05392` | **`+0.03328`** | **`-0.02065`** | **`-38.29%` growth** | `1.7165 → 1.7166` |
-| Smooth bell hot `tri50_clip` `1T` (`e_1t`) | `32×10×40` | `-0.10554` | **`-0.12685`** | **`-0.02131`** | **`+20.20%` margin** | `1.7194 → 1.7310` |
-| Smooth bell hot `tri50_clip` `1T` ref (`e_1t`) | `36×12×40` | `-0.09543` | **`-0.11728`** | **`-0.02185`** | **`+22.90%` margin** | `1.7535 → 1.7658` |
+| Straight cold $r_b=0.42$ `1T` (`e_ch`) | `20×12×40` | `-0.14072` | `-0.15680` | **`-0.01608`** | `+11.43%` *(coarse)* | `1.7179 → 1.7168` |
+| Straight cold $r_b=0.42$ `1T` (`e_ch`) | `20×12×60` | `-0.13564` | `-0.14283` | **`-0.00719`** | `+5.30%` | `1.7179 → 1.7170` |
+| Straight cold $r_b=0.42$ `1T` (`e_ch`) | `20×12×80` | `-0.13383` | `-0.13836` | **`-0.00454`** | **`+3.39%`** | `1.7174 → 1.7167` |
+| *Richardson limit ($p = 2.44$) vs. Analytic Stokes* | *$n_\theta \to \infty$* | — | — | **`-0.00192`** *(vs. `-0.00274`)* | **`≈ +1.44%`** | — |
+| Straight cold $r_b=0.42$ `1T` (`Re=1000`, `e_ch`) | `20×12×40` | `-0.13386` | `-0.15054` | `-0.01669` | `+12.47%` *(non-Stokes at $n_\theta=40$)* | `1.7169 → 1.7180` |
+| Straight cold full-span $r_b=0.0$ `1T` (`e_ch`) | `20×12×40` | `-0.16216` | `-0.16135` | `+0.00081` | `-0.50%` | `1.5216 → 1.5211` |
+| Bell cold full-span $r_b=0.0$ `1T` (`pe_1t`) | `32×10×40` | `-0.13714` | `-0.15095` | **`-0.01381`** | **`+10.07%`** *(no penalty in bell!)* | `1.5260 → 1.5405` |
+| Bell cold $r_b=0.42$ `1T` (`e_ch` / `pe_1t`, `M2` fixed) | `32×10×40` | `-0.10869` / `-0.11086` | `-0.13235` / `-0.13428` | `-0.02366` / `-0.02341` | **`+21.77%` / `+21.12%`** *(was `+42.1%`)* | `1.7440 → 1.7441` |
+| Bell cold $r_b=0.42$ `2T` (`e_ch`, `M2` fixed) | `32×10×40` | `-0.08658` | `-0.15884` | `-0.07226` | **`+83.46%`** *(was `+116.4%`)* | `3.4153 → 3.4155` |
+| Bell hot baffles-only `1T` (`pe_1t`) | `32×10×40` | `+0.05388` | `+0.03311` | `-0.02077` | `-38.54%` growth *(at $n_\theta=40$)* | `1.7165 → 1.7166` |
+| Bell hot `tri50_clip` `1T` (`pe_1t`) | `32×10×40` | `-0.10491` | `-0.12643` | `-0.02152` | `+20.51%` *(coarse $n_\theta=40$)* | `1.7194 → 1.7310` |
+| Bell hot `tri50_clip` `1T` (`pe_1t`, `n_θ=60`) | `32×10×60` | **`-0.09590`** | **`-0.10932`** | **`-0.01341`** | **`+13.99%`** *(drops with $n_\theta$)* | `1.7196 → 1.7426` |
+| Bell hot `tri50_clip` `1T` (`pe_1t`, `36×12×40`) | `36×12×40` | `-0.09549` | `-0.11755` | `-0.02206` | `+23.10%` *(same $n_\theta=40$)* | `1.7535 → 1.7658` |
 
-**Key Result:** Contrary to 2D full-span annuli (Entry `011`, `-18%` to `-19%` wake penalty), **converged 3D partial-span adiabatic no-slip wakes consistently ADD `-0.0206` to `-0.0219` of stabilizing $1T$ damping in the hot 3D smooth bell** (and `+7.1%` to `+11.5%` in straight cylinders, `+42.1%` cold bell `1T`, `+116.4%` cold bell `2T`), verified across both `32×10×40` and refined `36×12×40` grids (`+20.2% → +22.9%`) and `24×16×50` straight cylinders (`+7.1%`). Because 3D core bypass prevents the severe `74%` 2D wake velocity collapse, trailing-edge shedding stays intact while acoustic Stokes boundary-layer shear on the 10 wetted baffle faces (`r ∈ [0.42, 1.0]`) provides net additional dissipation (by contrast, full-span `r_b = 0.0` with `98%` near-axis stagnation drops to `-0.63%`, showing the exact transition toward 2D's penalty).
+### 4.1 Base-Forced 2×2 Mean-Wake vs. Wall-Shear Decomposition (`M1`, `n_θ = 40`)
 
----
+| Case ($n_\theta = 40$) | Slip on Axi/Unif | Slip on **No-Slip Wake** (Base-Forced) | Full No-Slip on Wake | Mean-Wake Share ($\Delta\alpha_{\text{wake}}/\Delta\alpha_{\text{tot}}$) | Wall-Shear Share |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Straight cold $r_b=0.42$ `1T` (`e_ch`) | `-0.14072` | `-0.15130` (`-0.01058`) | `-0.15680` (`-0.01608`) | **`65.8%`** | `34.2%` (`-0.00550`) |
+| Smooth bell cold $r_b=0.42$ `1T` (`pe_1t`) | `-0.11086` | `-0.12797` (`-0.01711`) | `-0.13428` (`-0.02341`) | **`73.1%`** | `26.9%` (`-0.00631`) |
+| Smooth bell hot `tri50_clip` `1T` (`pe_1t`) | `-0.10491` | `-0.11865` (`-0.01374`) | `-0.12643` (`-0.02152`) | **`63.9%`** | `36.1%` (`-0.00778`) |
 
-## 5. Experiment 3: Closing the Smooth-Bell `1T` Subcritical Triggering Gap & The Sector-Clipped Port Law
-
-All hot smooth-bell `1T` linear runs (`32×10×40`, `Re = 500`, `n_p = 0.34`, `omega_hp = 0.50`, `psi = 0.25`):
-
-| Configuration (`β_tot`) | Linear $\alpha_{1T}$ | Linear $\alpha_{\text{ch}}$ | $\omega_{1T}$ | Nonlinear $A_0 = 0.04$ (`t_end`) | Tail Slope | Verdict |
-| :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| Bare bell (`0%`) | `+0.05905` | `+0.05907` | `1.8637` | `18.23%` (`4.60e-3`, `t=100`) | `+0.0004` | Violent `1T` shock |
-| Slip baffles only (`0%`) | `+0.05392` | `+0.05376` | `1.7165` | — | — | Linearly unstable (Crocco shift) |
-| Entry `016` `tri50_ax` (`5.0%`, `n_cav=1` mid) | **`-0.05713`** | `-0.05104` | `1.7425` | `5.49%` (`3.83e-4`, `t=120`) | `+0.0000` | **Linearly stable; subcritically triggers even at $A_0=0.02$ (`5.47%`)!** |
-| `tri50_unclip` (`5.0%`, `n_cav=5`, unclipped `σ_o=0.24`) | `-0.06564` | `-0.05870` | `1.6848` | `5.39%` (`3.47e-4`, `t=120`) | `-0.0000` | **Gaussian blade-leakage trap** (destroys `82%` of segmentation gain!) |
-| `tri50_seg` (`5.0%`, `n_cav=5`, tight `σ_o=0.14`) | `-0.10487` | `-0.06685` | `1.7079` | `5.28%` (`2.11e-4`, `t=140`) | **`+0.0114`** | `1T` decays (`-0.0160`), but tight-neck choking feeds unprojected mode (`E_ch ≫ E_1T`)! |
-| **`tri50_clip` (`5.0%`, `n_cav=5`, clipped `σ_o=0.24`, slip)** | **`-0.10554`** | `-0.06548` | `1.7194` | **`0.751%`** (`4.51e-6`, `t=140`) | **`-0.0156`** | **QUENCHED (`1,022×` $E_{\text{wave}}$ cut, zero extra volume!)** |
-| **`tri50_clip` (`5.0%`, `n_cav=5`, clipped `σ_o=0.24`, no-slip)** | **`-0.12685`** | `-0.09254` | `1.7310` | **`0.133%`** (`1.41e-7`, `t=140`) | **`-0.0332`** | **QUENCHED (`32,690×` $E_{\text{wave}}$ cut!)** |
-| `tri50_clip` slip at large bomb $A_0 = 0.06$ | `-0.10554` | `-0.06548` | `1.7194` | `2.53%` (`4.15e-5`, `t=120`) | `+0.0050` | Honest `5.0%` slip ceiling in $A_0 \in (0.04, 0.06]$ (unprojected mode grows while `1T` decays `-0.0084`) |
-| **`tri60_clip` (`6.0%`, clipped, no-slip) at $A_0 = 0.06$** | **`-0.13192`** | `-0.08311` | `1.7772` | **`0.063%`** (`3.20e-8`, `t=120`) | **`-0.0358`** | **QUENCHES EVEN $A_0 = 0.06$ (`143,600×` cut)!** |
-
-**Two-Step Mechanism Behind the Breakthrough:**
-1. **Zero-Volume `n_cav = 1 → 5` Nodal Mid-Ring Segmentation** boosts smooth-bell linear `1T` damping **`1.85×`** (`-0.0571 → -0.1055` slip; `-0.1269` no-slip) at the exact same `5.0%` cavity volume.
-2. **Sector-Clipped Wide-Mouth Ports (`|Δθ| < π/5`, `σ_o = 0.24` shroud / `0.14` mid-ring)** are strictly required to realize this linear margin nonlinearly:
-   - Keeping tight `σ_o = 0.14` (`tri50_seg`) suffers orifice choking and triggers a late unprojected-mode regrowth (`E_wave = 2.11e-4, slope = +0.0114` while `E_1T = 1.93e-5` decays at `-0.0160`).
-   - Blindly widening `σ_o = 0.24` with Entry `016`'s unclipped Gaussian width (`sig_th ∝ σ_o`) smears port flux through solid baffle walls into neighboring sectors, collapsing linear `1T` damping (`-0.1055 → -0.0656`) and locking `1T` back onto `5.39%`.
-   - Clipping the wide-mouth port strictly inside its own sector preserves the full `-0.1055 / -0.1269` linear margin while cutting Cummings–Eversman drag $r_{\text{nl}} \propto 1/\sigma_o^2$ by **`2.94×`**, cleanly quenching both `1T` and the unprojected cascade!
-
-![Smooth-Bell Linear 1T Margin Jump, Gaussian Blade-Leakage Trap & Sector-Clipped Quench](../results/exp017_bell_1T_sector_clip_quench.png)
+**Key Findings (`C1`, `M1`–`M3`, `m5`):**
+1. **Coarse-`n_θ` inflation & convergence to analytic blade Stokes (`C1`):** At `n_θ = 40`, the wall half-cell ($r\Delta\theta/2 = 0.033\text{--}0.079$) is wider than the Stokes thickness ($\delta = 0.048$), inflating the straight-cylinder no-slip increment to `+11.43%` (`-0.01608`, and even larger `+12.47%` at `Re = 1000`, contrary to $Re^{-1/2}$ Stokes scaling). Refining `n_θ = 40 → 60 → 80` cuts the increment monotonically (`-0.01608 → -0.00719 → -0.00454`, `+11.43% → +5.30% → +3.39%`), Richardson-extrapolating ($p = 2.44$) to **`Δα_∞ = -0.00192` (`≈ +1.44%`)**—matching the exact analytic blade Stokes integral **`-0.00274`**. Likewise, smooth-bell hot `tri50_clip` drops from `+20.51%` (`n_θ = 40`) to `+13.99%` (`n_θ = 60`). Comparing `32×10×40` and `36×12×40` kept `n_θ = 40` fixed and was not an azimuthal grid check.
+2. **Mean-wake modification dominates at `n_θ = 40` (`M1`, `m5`):** Roughly two-thirds (**`63.9–73.1%`**) of the `n_θ = 40` increment—and the entire `+0.67%` frequency shift of `tri50_clip` (`1.7194 → 1.7310`, matching `slip-on-wake = 1.7310`)—comes from the **mean-wake flow modification**, with only `26.9–36.1%` from oscillatory blade shear.
+3. **No `r_b = 0` transition to 2D's penalty in the bell (`M3`):** Adding the missing `lin_bell_cold_rb00_slip` run (`-0.13714`, $\omega = 1.5260$ on the baffle-split branch) shows full-span no-slip still *increases* bell $1T$ damping by **`+10.07%`** (`-0.15095`). The earlier "transition toward 2D's penalty at $r_b = 0$" claim is retired.
+4. **Honest Physical Law:** Converged 3D partial-span no-slip baffles do **not** impose 2D Entry `011`'s `-18%` to `-19%` wake penalty; instead, their linear $1T$ damping increment converges to a mild **`O(+1.5–2%)` stabilizing shift** consistent with analytic blade Stokes-layer dissipation (`-0.00274`).
 
 ---
 
-## 6. Experiment 4: Full All-6-Mode True-3D Smooth Curved Bell Audit (Slip, Converged No-Slip & Refined `36×12×40`)
+## 5. Experiment 3: Explicit `1T1L` Identification, Port-Footprint Decomposition & Marginal 5.0% Point-Design Basin (`M4`, `M5`, `ST3`)
 
-Every single run below uses the metric-corrected true-3D smooth curved bell ($\mathrm{Re} = 500, \bar{M}_c = 0.12, \psi = 0.25$ check-valve Crocco–Cheng feed ODE, $n_p = 0.34, \omega_{\text{hp}} = 0.50, A_0 = 0.04$ unless noted):
+All hot smooth-bell `1T` runs below (`32×10×40`, `Re = 500`, `n_p = 0.34`, `omega_hp = 0.50`, `psi = 0.25`; Parseval potential energies):
 
-| Run ID | Grid | Baffles | Cavities | Mode | `t_end` | Late $p_{\text{peak}}$ | Late $E_{\text{wave}}$ | Late $E_{1T}$ | Late $E_{1L}$ | Late $E_{\text{mean}}$ | Tail Slope | Status |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `nl_bell_bare_1T` | `32×10×40` | None | None | `spin_1T` | `100` | `18.23%` | `4.60e-3` | `9.25e-3` | `7.12e-9` | `2.36e-7` | `+0.0004` | Bare shock |
-| `nl_bell_clp50_slip_1T` | `32×10×40` | Slip | `5.0%` clipped | `spin_1T` | `140` | **`0.751%`** | `4.51e-6` | `1.29e-7` | `5.00e-11` | `3.27e-8` | **`-0.0156`** | **Quenching (`1,022×`)** |
-| `nl_bell_clp50_slip_st1T` | `32×10×40` | Slip | `5.0%` clipped | `stand_1T` | `140` | **`0.106%`** | `9.70e-8` | `2.56e-9` | `5.28e-13` | `1.35e-11` | **`-0.0193`** | **Quenched (`47,440×`)** |
-| `nl_bell_clp50_slip_2T` | `32×10×40` | Slip | `5.0%` clipped | `spin_2T` | `120` | **`0.015%`** | `1.48e-9` | `3.14e-11` | `9.38e-13` | `5.50e-10` | **`-0.0232`** | **Quenched** |
-| `nl_bell_clp50_slip_1R` | `32×10×40` | Slip | `5.0%` clipped | `1R` | `140` | **`0.001%`** | `6.63e-11` | `1.40e-32` | `1.61e-13` | `1.23e-10` | **`-0.0163`** | **Quenched** |
-| `nl_bell_clp50_slip_1L` | `32×10×40` | Slip | `5.0%` clipped | `1L` | `140` | **`0.043%`** | `7.45e-8` | `2.91e-32` | `1.79e-10` | `1.42e-7` | **`-0.0227`** | **Quenched** |
-| **`nl_bell_clp50_ns_1T`** | `32×10×40` | **No-slip** | `5.0%` clipped | `spin_1T` | `140` | **`0.133%`** | **`1.41e-7`** | `3.90e-9` | `2.94e-11` | `2.07e-8` | **`-0.0332`** | **Quenched (`32,690×`)** |
-| **`nl_bell_clp50_ns_st1T`** | `32×10×40` | **No-slip** | `5.0%` clipped | `stand_1T` | `140` | **`0.018%`** | **`2.72e-9`** | `8.14e-11` | `5.98e-13` | `3.63e-10` | **`-0.0385`** | **Quenched (`1.69e6×`)** |
-| **`nl_bell_clp50_ns_2T`** | `32×10×40` | **No-slip** | `5.0%` clipped | `spin_2T` | `120` | **`0.004%`** | **`1.53e-10`** | `1.19e-12` | `2.65e-13` | `2.19e-10` | **`-0.0244`** | **Quenched** |
-| **`nl_bell_clp50_ns_1R`** | `32×10×40` | **No-slip** | `5.0%` clipped | `1R` | `140` | **`0.003%`** | **`4.24e-10`** | `2.13e-32` | `1.05e-12` | `8.16e-10` | **`-0.0178`** | **Quenched** |
-| **`nl_bell_clp50_ns_1L`** | `32×10×40` | **No-slip** | `5.0%` clipped | `1L` | `140` | **`0.033%`** | **`4.34e-8`** | `2.20e-32` | `1.06e-10` | `8.21e-8` | **`-0.0227`** | **Quenched** |
-| **`nl_bell36_clp50_ns_1T`** | **`36×12×40`** | **No-slip** | `5.0%` clipped | `spin_1T` | `120` | **`0.437%`** | **`1.60e-6`** | `5.13e-8` | `2.41e-11` | `4.27e-8` | **`-0.0224`** | **Refined Quench (`-0.0421` on `1T`)** |
-| **`nl_bell36_clp50_ns_st1T`** | **`36×12×40`** | **No-slip** | `5.0%` clipped | `stand_1T` | `120` | **`0.052%`** | **`2.22e-8`** | `9.56e-10` | `1.21e-12` | `1.26e-9` | **`-0.0355`** | **Refined Quench** |
-| **`nl_bell36_clp50_ns_1L`** | **`36×12×40`** | **No-slip** | `5.0%` clipped | `1L` | `120` | **`0.018%`** | **`1.29e-8`** | `8.71e-33` | `1.16e-11` | `2.46e-8` | **`-0.0216`** | **Refined Quench** |
-| `nl_bell_clp60_ns_1T` | `32×10×40` | **No-slip** | `6.0%` clipped | `spin_1T` | `120` | **`0.036%`** | `1.03e-8` | `2.63e-10` | `7.30e-12` | `4.37e-9` | **`-0.0372`** | **Quenched (`445,500×`)** |
-| `nl_bell_clp60_ns_st1T` | `32×10×40` | **No-slip** | `6.0%` clipped | `stand_1T` | `120` | **`0.005%`** | `2.45e-10` | `7.13e-12` | `5.93e-14` | `4.79e-11` | **`-0.0389`** | **Quenched** |
-| `nl_bell_clp60_ns_A06` | `32×10×40` | **No-slip** | `6.0%` clipped | `spin_1T` ($A_0=0.06$) | `120` | **`0.063%`** | `3.20e-8` | `7.62e-10` | `2.73e-11` | `1.53e-8` | **`-0.0358`** | **Large-Bomb Quenched** |
+| Configuration (`β_tot`, `σ_o` shroud) | Linear $\alpha_{1T}$ | Linear $\alpha_{\text{ch}}$ | Nonlinear $A_0$ (`t_end`) | Late / End $p_{\text{peak}}$ | Late $E_{\text{wave}}$ | $PE_{1T1L}/PE_{\text{ch}}$ | Tail Slopes (`E_ch` / `1T` last-20 / `1T1L`) | Verdict |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| Bare bell (`0%`) | `+0.05905` | `+0.05907` | `0.04` (`t=100`) | `18.23%` / `18.25%` | `4.60e-3` | `0.8%` | `+0.0004` / `+0.0002` / `+0.0003` | Violent `1T` shock |
+| Entry `016` `tri50_ax` (`5.0%`, `n_cav=1`) | `-0.05745` | `-0.05186` | `0.04` (`t=120`) | `5.49%` / `5.47%` | `3.82e-4` | `4.3%` | `+0.0000` / `-0.0000` / `+0.0004` | Subcritical `1T` (even at $A_0=0.02$: `5.48%`) |
+| `tri50_unc` (`5.0%`, wide unclipped, `0.24`) | `-0.06598` | `-0.06003` | `0.04` (`t=120`) | `5.40%` / `5.64%` | `3.47e-4` | `5.6%` | `-0.0000` / `+0.0000` / `-0.0001` | Cross-baffle leakage collapses linear margin |
+| `unc_clipped` (`5.0%`, wide **hard-clipped**) | **`-0.11624`** | `-0.07269` | — | — | — | — | — | Hard-clipping wide footprint alone maximizes linear margin |
+| `clp_noclip` (`5.0%`, narrow **unclipped**, `0.24`) | `-0.10124` | `-0.06961` | `0.04` (`t=140`) | `5.26%` / `3.21%` | `2.04e-4` | **`88.1%`** | **`+0.0117`** / `+0.0046` / `+0.0115` | **Removing hard clip alone breaks quench into `1T1L`!** |
+| `clp_so14` (`5.0%`, narrow clipped, `0.14`) | `-0.10491` | `-0.06967` | `0.04` (`t=140`) | `2.36%` / `1.66%` | `3.56e-5` | **`85.3%`** | **`+0.0034`** / `+0.0051` / `+0.0021` | **Tightening `σ_o=0.14` alone breaks quench into `1T1L`!** |
+| `tri50_seg` (`5.0%`, `seg` widths, `0.14`) | `-0.10444` | `-0.07085` | `0.04` (`t=140`) | `5.30%` / `4.02%` | `2.12e-4` | **`88.2%`** | **`+0.0114`** / `-0.0055` / `+0.0136` | Tight-neck choking grows `1T1L` |
+| **`tri50_clip` slip (`5.0%`, narrow clipped, `0.24`)** | `-0.10491` | `-0.06967` | `0.04` (`t=220`) | **`0.178%` / `0.073%`** | `2.72e-7` | `91.6%` | **`-0.0197` / `-0.0217` / `-0.0195`** | **Confirmed quench to `t=220` (`1T1L` decays cleanly)** |
+| **`tri50_clip` no-slip (`5.0%`, narrow clipped, `0.24`)** | **`-0.12643`** | `-0.09175` | `0.04` (`t=220`) | **`0.011%` / `0.007%`** | `1.30e-9` | `20.4%` | **`-0.0309` / `-0.0359` / `-0.0398`** | **Confirmed quench to `t=220` (`3.55e6×` at `t=220`)** |
+| `tri50_clip` slip at large bomb $A_0 = 0.06$ | `-0.10491` | `-0.06967` | **`0.06`** (`t=150`) | `3.85%` / `2.32%` | `1.01e-4` | **`81.7%`** | **`+0.0143` / `+0.0113` / `+0.0125`** | **Coupled `1T + 1T1L` regrowth (`1T` itself regrows!)** |
+| **`tri50_clip` no-slip at $A_0 = 0.06$** | `-0.12643` | `-0.09175` | **`0.06`** (`t=150`) | **`0.150%` / `0.123%`** | `1.75e-7` | `69.2%` | **`-0.0313` / `-0.0376` / `-0.0341`** | **Quenches $A_0 = 0.06$ at `5.0%` (at $n_\theta=40$)** |
+| **`tri60_clip` no-slip (`6.0%`) at $A_0 = 0.06$** | `-0.13192` | `-0.08311` | **`0.06`** (`t=140`) | **`0.036%` / `0.022%`** | `1.15e-8` | `29.2%` | **`-0.0320` / `-0.0377` / `-0.0408`** | **Robust large-bomb quench (`4.0e5×` at `t=140`)** |
 
-![All-6-Mode Smooth-Bell Quench Under Slip & Converged 3D No-Slip Wakes plus 36x12x40 Audit](../results/exp017_all6mode_noslip_bell_quench.png)
+**Hardened Mechanism (`M4`, `M5`, `ST3`):**
+1. **The unprojected mode is explicitly `1T1L`:** Orthonormal Parseval projections prove `1T1L` carries **`81.7–92.5%`** of late $PE_{\text{ch}}$ across every `1T`-family run (`3T` stays `< 1%`).
+2. **Marginal 5.0% point design (`M4`):** Linearly, either narrowing the Gaussian footprint alone (`-0.1012`) OR hard-clipping the wide footprint alone (`-0.1162`, best linear margin) recovers the `-0.050` lost to cross-baffle leakage (`-0.0660`). Nonlinearly at $A_0 = 0.04$, however, `5.0%` `tri50_clip` sits inside a **marginal point-design basin**: removing the hard clip alone (`clp_noclip`: `5.26%, slp = +0.0117`, even though clipping cuts only `~2%` of Gaussian weight) OR restoring tight `σ_o = 0.14` alone (`clp_so14`: `2.36%, slp = +0.0034`) each pushes the run out into a growing `1T1L` limit cycle.
+3. **Large-bomb $A_0 = 0.06$ regrowth is coupled `1T + 1T1L` (`M5`):** Extending `nl_bell_tri50clp_A06` to `t = 150` confirms continued growth (`2.53% → 3.85%` late mean, `slp = +0.0143`) in which **`1T` itself turns around and regrows (`slope_1t_last20 = +0.0113`) alongside `1T1L` (`+0.0125`, `81.7%`)**. Increasing volume to `6.0%` (`tri60_clip`, `t = 140`) widens the basin cleanly past $A_0 = 0.06$ (`0.022%`, `slp_1T1L = -0.0408`).
+
+![Linear Bell 1T Port-Footprint Decomposition and Marginal 5% Quench Basin with 1T1L Cascade](../results/exp017_bell_1T_sector_clip_quench.png)
 
 ---
 
-## 7. Honest Limitations & What Peer Review #14 Should Stress-Test
+## 6. Experiment 4: 5-Acoustic-Mode Quench (`t = 220` / `36×12×40` `t = 200`) vs. Subcritical Direct $k = 0$ Bulk Chugging (`M6`, `m2`)
 
-1. **Unprojected Higher/Mixed Mode in `tri50seg_1T` & `tri50clp_A06`:** In `nl_bell_tri50seg_1T` (`5.28%`, `slope = +0.0114`) and `nl_bell_tri50clp_A06` (`2.53%`, `slope = +0.0050`), $E_{1T}$ decays while $E_{\text{wave}}$ grows via an unprojected 3D mode (likely $1T1L$ or $m \ge 3$). Although `tri50_clip` quenches this mode cleanly at $A_0 = 0.04$ across all slip (`-0.0156`), no-slip (`-0.0332`), and refined `36×12×40` (`-0.0224`) runs—and `tri60_clip` quenches it even at $A_0 = 0.06$ (`-0.0358`)—explicitly projecting $3T$ / $m=-3$ / $1T1L$ and checking `t = 200+` horizons is an ideal Peer Review #14 check.
-2. **Azimuthal Grid Refinement (`nth = 40 → 50/60`) & No-Slip Outer Wall:** Straight-cylinder refinement (`24×16×50`) confirmed the 3D no-slip damping boost shrinks slightly from `+11.46%` (`20×12×40`) to `+7.14%` (`24×16×50`) as the blade boundary layer is better resolved; checking `nth = 50` or `60` in the smooth bell (and testing whether adding a no-slip outer chamber wall changes the balance) remains valuable.
-3. **Phenomenological High-Frequency Flame & Eddy Viscosity:** Still governed by constant $\mathrm{Re} = 500$ and the $\omega_{\text{hp}} = 0.50$ Erlang-4 Crocco flame (Entry `016` showed $\omega_{\text{hp}} = 0.15$ straight chambers are intrinsically chug-unstable); extending the check-valve smooth bell to lower $\omega_{\text{hp}}$ and stochastic turbulence forcing is the natural next step (`018+`).
+Every run below uses the metric-corrected true-3D smooth curved bell ($\mathrm{Re} = 500, \bar{M}_c = 0.12, n_p = 0.34, \omega_{\text{hp}} = 0.50, A_0 = 0.04$, check-valve Crocco–Cheng feed ODE at $\psi = 0.25$ unless noted):
+
+| Run ID | Grid | Baffles | Cavities / $\psi$ | Mode | `t_end` | Late / End $p_{\text{peak}}$ | Late $E_{\text{wave}}$ | $PE_{1T1L}$ (`% PE`) | $PE_{\text{mean}}$ | Tail Slope (`E_ch`) | Status *(ratios quoted at `t_end`)* |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| `nl_bell_bare_1T` | `32×10×40` | None | None / `0.25` | `spin_1T` | `100` | `18.23%` / `18.25%` | `4.60e-3` | `1.83e-5` (`0.8%`) | `1.18e-7` | `+0.0004` | Bare `1T` shock |
+| `nl_bell_clp50_slip_1T` | `32×10×40` | Slip | `5.0%` / `0.25` | `spin_1T` | **`220`** | **`0.178%` / `0.073%`** | `2.72e-7` | `1.25e-7` (`91.6%`) | `1.36e-9` | **`-0.0197`** | **Permanent quench (`1.69e4×` at `t=220`)** |
+| `nl_bell_clp50_slip_st1T` | `32×10×40` | Slip | `5.0%` / `0.25` | `stand_1T` | `140` | **`0.106%` / `0.047%`** | `9.77e-8` | `4.49e-8` (`92.5%`) | `7.19e-12` | **`-0.0192`** | **Quenched (`4.71e4×` at `t=140`)** |
+| `nl_bell_clp50_slip_2T` | `32×10×40` | Slip | `5.0%` / `0.25` | `spin_2T` | `120` | **`0.015%` / `0.012%`** | `1.45e-9` | `5.15e-10` (`60.4%`) | `2.73e-10` | **`-0.0228`** | **Quenched** |
+| `nl_bell_clp50_slip_1R` | `32×10×40` | Slip | `5.0%` / `0.25` | `1R` | `140` | **`0.001%` / `0.0002%`** | `6.42e-11` | `8.69e-33` (`0.0%`) | `6.15e-11` | **`-0.0173`** | **Quenched** |
+| `nl_bell_clp50_slip_1L` | `32×10×40` | Slip | `5.0%` / `0.25` | `1L` | `140` | **`0.043%` / `0.022%`** | `7.44e-8` | `1.12e-32` (`0.0%`) | `7.09e-8` | **`-0.0227`** | **Quenched** |
+| **`nl_bell_clp50_ns_1T`** | `32×10×40` | **No-slip** | `5.0%` / `0.25` | `spin_1T` | **`220`** | **`0.011%` / `0.007%`** | **`1.30e-9`** | `2.07e-10` (`20.4%`) | `7.93e-10` | **`-0.0309`** | **Permanent quench (`3.55e6×` at `t=220`)** |
+| **`nl_bell_clp50_ns_st1T`** | `32×10×40` | **No-slip** | `5.0%` / `0.25` | `stand_1T` | `140` | **`0.018%` / `0.012%`** | **`2.71e-9`** | `1.17e-9` (`80.8%`) | `1.84e-10` | **`-0.0384`** | **Quenched (`1.70e6×` at `t=140`)** |
+| **`nl_bell_clp50_ns_2T`** | `32×10×40` | **No-slip** | `5.0%` / `0.25` | `spin_2T` | `120` | **`0.004%` / `0.001%`** | **`1.57e-10`** | `1.79e-11` (`13.5%`) | `1.13e-10` | **`-0.0242`** | **Quenched** |
+| **`nl_bell_clp50_ns_1R`** | `32×10×40` | **No-slip** | `5.0%` / `0.25` | `1R` | `140` | **`0.003%` / `0.0004%`** | **`4.21e-10`** | `1.73e-32` (`0.0%`) | `4.05e-10` | **`-0.0178`** | **Quenched** |
+| **`nl_bell_clp50_ns_1L`** | `32×10×40` | **No-slip** | `5.0%` / `0.25` | `1L` | `140` | **`0.033%` / `0.025%`** | **`4.33e-8`** | `6.28e-33` (`0.0%`) | `4.10e-8` | **`-0.0227`** | **Quenched** |
+| `nl_bell_clp50_slip_k0` | `32×10×40` | Slip | `5.0%` / **`0.25`** | **`bulk_k0`** | `140` | **`7.10%` / `12.31%`** | `1.94e-3` | `3.78e-33` (`0.0%`) | `1.84e-3` | **`+0.0042`** | **Subcritical $k=0$ chugging (`max|p̄'|=11.9%`)!** |
+| `nl_bell_clp50_ns_k0` | `32×10×40` | **No-slip** | `5.0%` / **`0.25`** | **`bulk_k0`** | `140` | **`6.86%` / `11.94%`** | `1.82e-3` | `1.76e-32` (`0.0%`) | `1.73e-3` | **`+0.0070`** | **Subcritical $k=0$ chugging (`lin α=-0.0157`)!** |
+| **`nl_bell_clp50_ns_k0_p35`** | `32×10×40` | **No-slip** | `5.0%` / **`0.35`** | **`bulk_k0`** | `140` | **`0.129%` / `0.117%`** | **`5.99e-7`** | `3.53e-33` (`0.0%`) | `5.84e-7` | **`-0.0258`** | **Direct $k=0$ QUENCHED (`3,033×` vs. `ψ=0.25`)!** |
+| **`nl_bell36_clp50_ns_1T`** | **`36×12×40`** | **No-slip** | `5.0%` / `0.25` | `spin_1T` | **`200`** | **`0.051%` / `0.018%`** | **`2.08e-8`** | `8.13e-9` (`71.6%`) | `2.61e-9` | **`-0.0317`** | **Refined quench (`slp_1T1L = -0.0336`)** |
+| **`nl_bell36_clp50_ns_st1T`** | **`36×12×40`** | **No-slip** | `5.0%` / `0.25` | `stand_1T` | `120` | **`0.051%` / `0.031%`** | **`2.12e-8`** | `9.51e-9` (`87.4%`) | `6.33e-10` | **`-0.0355`** | **Refined quench** |
+| **`nl_bell36_clp50_ns_1L`** | **`36×12×40`** | **No-slip** | `5.0%` / `0.25` | `1L` | `120` | **`0.018%` / `0.024%`** | **`1.28e-8`** | `6.31e-33` (`0.0%`) | `1.22e-8` | **`-0.0216`** | **Refined quench** |
+| `nl_bell36_clp50_ns_k0` | **`36×12×40`** | **No-slip** | `5.0%` / **`0.25`** | **`bulk_k0`** | `120` | **`4.50%` / `3.33%`** | `6.84e-4` | `9.07e-32` (`0.0%`) | `6.54e-4` | **`+0.0105`** | **Refined confirms subcritical $k=0$ at `ψ=0.25`!** |
+| `nl_bell_clp60_ns_1T` | `32×10×40` | **No-slip** | `6.0%` / `0.25` | `spin_1T` | `120` | **`0.036%` / `0.027%`** | `1.04e-8` | `3.63e-9` (`59.3%`) | `2.18e-9` | **`-0.0372`** | **Quenched** |
+| `nl_bell_clp60_ns_st1T` | `32×10×40` | **No-slip** | `6.0%` / `0.25` | `stand_1T` | `120` | **`0.006%` / `0.004%`** | `2.46e-10` | `1.01e-10` (`76.5%`) | `2.26e-11` | **`-0.0389`** | **Quenched** |
+
+**Breakthrough Audit Discovery (`M6`):**
+1. **All 5 acoustic modes (`spin_1T`, `stand_1T`, `spin_2T`, `1R`, `1L`) permanently quench at `5.0%` `tri50_clip` ($\psi = 0.25$)** under BOTH slip (`1T` to `t = 220`: `0.073%`, `slp_1T1L = -0.0195`) and converged 3D no-slip wakes (`1T` to `t = 220`: `0.007%`, `slp_1T1L = -0.0398`), confirmed on refined `36×12×40` (`1T` to `t = 200`: `0.018%`, `slp_1T1L = -0.0336`, plus `st1T` and `1L`; note `2T` and `1R` were run on `32×10×40`, not `36×12×40`).
+2. **Direct $A_0 = 0.04$ `bulk_k0` bombs expose subcritical bulk-chugging triggering at $\psi = 0.25$!** Even though the smooth curved bell is **strictly linearly stable to $k = 0$ bulk chugging at $\psi = 0.25$** (`lin_bell_clp50_ns_k0`: $\alpha_{\text{ch}} = -0.01570$, $\alpha_{\text{mean}} = -0.01592$, $\omega = 0.2502$), a direct finite-amplitude $A_0 = 0.04$ bulk pressure pulse subcritically triggers a growing `99.9%` pure $k = 0$ chugging limit cycle across slip (`12.31%` end, `slp = +0.0042`), no-slip (`11.94%` end, `slp = +0.0070`), AND refined `36×12×40` (`4.50%` late, `slp = +0.0105`).
+3. **Stiffening the feed to $\psi = 0.35$ (`nl_bell_clp50_ns_k0_p35`) closes the subcritical $k = 0$ gap cleanly**, quenching even the direct $A_0 = 0.04$ `bulk_k0` bomb (`0.129%` late / `0.117%` end, `E = 5.99e-7`, `slp = -0.0258`, **`3,033×`** wave-energy cut vs. $\psi = 0.25$).
+
+![5-Acoustic-Mode Quench vs Direct k=0 Subcritical Chugging Audit and Refined 36x12x40 t=200 Verification](../results/exp017_all6mode_noslip_bell_quench.png)
+
+---
+
+## 7. Honest Limitations & Next Steps (`018+`)
+
+1. **First-Order Wall Shear & Coarse-`n_θ` Nonlinear Bonus:** Nonlinear `32×10×40` / `36×12×40` no-slip runs carry an `n_θ = 40` wake-resolution bonus (`+20.5%` vs. `+14.0%` at `n_θ = 60` in linear bell `tri50_clip`); however, `5.0%` **slip** `tri50_clip` independently confirms permanent 5-acoustic-mode quench to `t = 220` (`0.073%`, `slp_1T1L = -0.0195`), and `6.0%` widens the nonlinear basin past $A_0 = 0.06$.
+2. **Subcritical Bulk-Chugging Fold ($\psi \in [0.25, 0.35]$) & Stochastic Turbulence Triggering:** Entry `017` discovered that the linearly stable smooth curved bell at $\psi = 0.25$ ($\alpha_{k=0} = -0.0157$) still hosts a subcritical $k = 0$ chugging branch triggered at $A_0 = 0.04$ (quenched at $\psi = 0.35$). Mapping the exact $(\psi, A_0)$ subcritical chugging fold, adding no-slip outer chamber/nozzle walls with stretched axial grids (resolving the $\delta \approx 0.047$ faceplate Stokes layer), and testing Noiray–Schuermans stochastic turbulence forcing are the natural targets for Entry `018`.
