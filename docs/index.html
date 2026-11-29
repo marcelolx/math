@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Open-Notebook Science Log — marcelolx/math</title>
-  <meta name="description" content="Progress log from marcelolx/math: 23 verified numerical physics & engineering entries, 14 independent cross-model peer reviews, and 3 synthesis monographs." />
+  <meta name="description" content="Progress log from marcelolx/math: 24 verified numerical physics & engineering entries, 15 independent cross-model peer reviews, and 3 synthesis monographs." />
   <style>
     :root {
       --bg: #faf9f6;
@@ -221,6 +221,7 @@
     <div class="nav">
       <a class="brand" href="./">marcelolx / math</a>
       <div class="nav-links">
+        <a href="#milestone-11">Milestone 11</a>
         <a href="#milestone-10">Milestone 10</a>
         <a href="#milestone-9">Milestone 9</a>
         <a href="#milestone-8">Milestone 8</a>
@@ -240,17 +241,52 @@
 
   <main>
     <article>
-      <div class="meta">Progress Log &middot; Updated 2026-11-28 &middot; Open-Notebook Science</div>
-      <h1>23 Verified Entries, 14 Adversarial Peer Reviews, and What Broke Along the Way</h1>
+      <div class="meta">Progress Log &middot; Updated 2026-11-29 &middot; Open-Notebook Science</div>
+      <h1>24 Verified Entries, 15 Adversarial Peer Reviews, and What Broke Along the Way</h1>
       <p class="subtitle">
         An open, reproducible computational-physics notebook across rocket combustion, plasma nozzles, and renewable power grids—where every formula is cross-checked against PDEs, archived with independent audit receipts, and gated by automated repo checks.
       </p>
 
       <div class="stats">
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Research Tracks</span></div>
-        <div class="stat"><span class="stat-num">23</span><span class="stat-lbl">Verified Entries</span></div>
-        <div class="stat"><span class="stat-num">14</span><span class="stat-lbl">Peer Reviews</span></div>
+        <div class="stat"><span class="stat-num">24</span><span class="stat-lbl">Verified Entries</span></div>
+        <div class="stat"><span class="stat-num">15</span><span class="stat-lbl">Peer Reviews</span></div>
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Syntheses</span></div>
+      </div>
+
+      <h2 id="milestone-11">Milestone 11 Update: Stretched-Grid Outer-Wall Stokes Layers, Cubic-Flame <em>k</em> = 0 Fold (&psi;<sub>fold</sub> &gt; 0.35), Radial Quench &amp; Stochastic Outer-Wall Flip (<code>018</code>)</h2>
+      <p>
+        <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/entries/018-3d-stokes-walls-k0-fold-noise.md">Entry <code>018</code></a> generalizes our metric-corrected 3D cylindrical compressible Navier&ndash;Stokes solver to <strong>stretched (<em>x</em>, &eta;) grids with exact face-area-overlap cavity ports and an adiabatic no-slip outer chamber/nozzle wall</strong> (curved wavy-bell conservation <code>2.28&times;10<sup>&minus;16</sup></code> mass / <code>2.85&times;10<sup>&minus;16</sup></code> energy; <code>tol = 10<sup>&minus;9</sup></code> steady transonic bell bases with converged displacement thickness &delta;<sup>*</sup> = 0.0851 &rarr; 0.0858 and equilibrium floor <code>1.05&times;10<sup>&minus;19</sup></code>). Against an independent exact parity-folded radial Chebyshev NS eigen-solver at Re = 500, same-grid closed-disk outer-wall Kirchhoff&ndash;Stokes increments agree to <strong>1.47% on <em>1T</em> at <em>n<sub>r</sub></em> = 28</strong> (&minus;0.02089 vs. &minus;0.02058; 2.93% at <em>n<sub>r</sub></em> = 20), <strong>3.35% on <em>2T</em></strong>, <strong>2.42% on <em>1L</em></strong>, and &minus;0.00024 vs. exact 0.00000 on <em>1R</em>&mdash;while explicitly reporting absolute free-slip numerical damping errors (+32.5% on <em>1T</em>, +107.8% on <em>2T</em>, +30.3% on <em>1R</em>).
+      </p>
+      <p>
+        Independent read-only <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-15-rocket-018.md"><strong>Peer Review #15</strong></a> (Claude, 42 fresh 3D NS runs up to <em>n<sub>r</sub></em> = 20 and <em>t</em> = 220) overturned four major assumptions and tightened every headline claim. First, refining the smooth bell from <em>n<sub>r</sub></em> = 14 to <em>n<sub>r</sub></em> = 20 converges cold <em>1T</em> (&Delta;&alpha; = &minus;0.0242 &rarr; &minus;0.0223, within 8&ndash;17% of exact disk) and <em>1L</em> (mode &minus;0.0473 &rarr; &minus;0.0463 vs. total-energy &minus;0.0160 &rarr; &minus;0.0180), whereas the draft&rsquo;s +60% curved-bell <em>1R</em> boost halves (&minus;0.0468 &rarr; &minus;0.0207, retracted as unconverged and confounded by the &delta;<sup>*</sup> = 0.0858 vs. 0.0290 base shift). Second, with exact-area ports, Entry <code>017</code>&rsquo;s <strong>free-slip 5.0% <code>tri50_clip</code> quench fails under radial refinement</strong>&mdash;regrowing into <em>1T1L</em> on uniform <em>n<sub>r</sub></em> = 14 (+0.0181), stretched <em>n<sub>r</sub></em> = 14 (+0.0172), AND stretched <em>n<sub>r</sub></em> = 20 (+0.0169). Only adding the <strong>physical adiabatic no-slip outer wall</strong> doubles hot <code>&alpha;_ch</code> (&minus;0.0550 &rarr; &minus;0.1126) and gives a quench surviving <em>n<sub>r</sub></em> = 14 (0.001%, &minus;0.0548) and <em>n<sub>r</sub></em> = 20 (0.137%, &minus;0.0312&mdash;with an explicit 43% rate-drop grid caveat).
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-outer-wall-stokes-convergence.png" alt="Same-grid outer-wall Kirchhoff-Stokes benchmark with free-slip numerical damping errors, curved-bell nr=14 to nr=20 convergence, and radial failure of free-slip 5 percent quench vs no-slip survival" />
+        <figcaption>
+          <strong>Entry <code>018</code> (Exp 1 &amp; 3, hardened per Peer Review #15):</strong> Same-grid closed-disk outer-wall Stokes increments vs. exact radial Chebyshev with free-slip numerical damping errors shown explicitly (left), cold smooth-bell convergence from 32&times;14 to 32&times;20 showing <em>1T</em>/<em>1L</em> convergence while <em>1R</em> halves (middle), and radial convergence of 5% <code>tri50_clip</code> proving free-slip fails at <em>n<sub>r</sub></em> &ge; 14 while the adiabatic no-slip outer wall survives <em>n<sub>r</sub></em> = 20 (right).
+        </figcaption>
+      </figure>
+      <p>
+        Both a parameter-free 0D ODE and a 3-way full-3D ablation (with <code>ablat_full</code> extended to <em>t</em> = 200 saturation at 7.67% <em>p</em><sub>peak</sub>) prove Entry <code>017</code>&rsquo;s subcritical <em>k</em> = 0 bell chugging is driven by <strong>finite-amplitude cubic flame gain (&kappa;<sub>nl</sub> = 4.5)</strong> overcoming <em>H</em><sub>hp</sub>: linearizing the flame (&kappa;<sub>nl</sub> = 0) quenches <em>k</em> = 0 by 579&times; (0.31%, &minus;0.0149, matching matched-wake linear &minus;0.0155), whereas linearizing the feed still triggers chugging (6.02% / 10.86%). Above matched linear &psi;<sub>crit, bell</sub> &approx; 0.179, extending the 2D (&psi;, <em>A</em><sub>0</sub>) fold scan to <em>A</em><sub>0</sub> = 0.10 at &psi; = 0.35 falsified the draft&rsquo;s &psi;<sub>fold</sub> &isin; (0.30, 0.35] bracket: <code>fold_p35_A10</code> <strong>sustains 5.97% pure <em>k</em> = 0 chugging</strong> (slope +0.0003), proving <strong><em>A</em><sub>crit</sub>(0.35) &isin; (0.06, 0.10] and &psi;<sub>fold</sub> &gt; 0.35</strong>. On the radially converged 32&times;14&times;40 adiabatic no-slip outer wall at &psi; = 0.35, all six individual single-mode bombs at <em>A</em><sub>0</sub> = 0.04 (<code>spin_1T</code>, <code>stand_1T</code>, <code>spin_2T</code>, <code>1R</code>, <code>1L</code>, <code>bulk_k0</code>) quench cleanly (0.001&ndash;0.091% end, slopes &minus;0.036 to &minus;0.073).
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-k0-fold-noslip-6mode.png" alt="3D k=0 cubic-flame mechanism ablation to t=200, extended 2D fold map to A0=0.10 showing psi_fold above 0.35, and radially converged 32x14 no-slip outer-wall 6-mode bomb quench" />
+        <figcaption>
+          <strong>Entry <code>018</code> (Exp 2 &amp; 3C, hardened per Peer Review #15):</strong> 3-way 3D mechanism ablation isolating cubic flame gain &kappa;<sub>nl</sub> = 4.5 (left), extended 2D (&psi;, <em>A</em><sub>0</sub>) fold map showing <code>fold_p35_A10</code> sustaining 5.97% <em>k</em> = 0 chugging so &psi;<sub>fold</sub> &gt; 0.35 (middle), and individually verified quench of all six single-mode <em>A</em><sub>0</sub> = 0.04 bombs on the 32&times;14 adiabatic no-slip outer wall plus 32&times;20 <em>1T</em> survival (right).
+        </figcaption>
+      </figure>
+      <p>
+        Finally, our Noiray&ndash;Schuermans broadband 3D stochastic forcing passes an exact <strong>coupled-path Brownian &Delta;<em>t</em>-invariance test</strong> (<code>dt = 6&times;10<sup>&minus;4</sup></code> vs. <code>3&times;10<sup>&minus;4</sup></code> on shared <em>dW</em>: &lang;<em>E</em><sub>ch</sub>&rang; ratio <strong>0.99994</strong>, pathwise relative <em>L</em><sup>2</sup> error <strong>9.19&times;10<sup>&minus;5</sup></strong>) with an explicitly quantified <strong>2.92&times; forcing-variance projection bias</strong> into <em>1T1L</em> vs. <em>k</em> = 0 (retiring the draft&rsquo;s flawed <em>H</em><sub>hp</sub>/Kramers explanation). With a free-slip outer wall, genuine self-sustained <em>1T1L</em> escape occurs at &sigma;<sub>crit</sub> &isin; (0.0005, 0.0010] and keeps growing (+0.0062, 6.80% <em>p</em><sub>peak</sub>) after noise is switched off at <em>t</em> = 100. Remarkably, switching to the <strong>physical adiabatic no-slip outer wall (32&times;14&times;40, &sigma; = 0.0020) FLIPS dominant stochastic escape from <em>1T1L</em> (70.5%) to <em>k</em> = 0 chugging (70.8% at &psi; = 0.25, slope +0.0072; and 32.5% leading even at &psi; = 0.35)</strong>&mdash;directly linking the outer-wall Stokes quench of <em>1T1L</em> to the persistent &psi;<sub>fold</sub> &gt; 0.35 cubic-flame <em>k</em> = 0 attractor.
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-stochastic-outer-wall-flip.png" alt="Coupled Brownian dt-invariance, free-slip 1T1L escape cliff with noise-off persistence, and adiabatic no-slip outer-wall flip from 1T1L to k=0" />
+        <figcaption>
+          <strong>Entry <code>018</code> (Exp 4, hardened per Peer Review #15):</strong> Broadband 3D stochastic time histories showing the free-slip escape cliff &sigma;<sub>crit</sub> &isin; (0.0005, 0.0010], self-sustained <em>1T1L</em> persistence after noise switch-off at <em>t</em> = 100, and the adiabatic no-slip outer-wall flip to <em>k</em> = 0 (left), alongside late modal potential energies showing <em>PE</em><sub>1T1L</sub> vs. <em>PE</em><sub>k=0</sub> flipping despite the 2.92&times; forcing bias into <em>1T1L</em> (right).
+        </figcaption>
+      </figure>
+      <div class="callout">
+        <strong>Archived Audit Receipt:</strong> Full verbatim independent audit report archived at <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-15-rocket-018.md">Peer Review #15 (<code>018</code>, commit <code>1f4afee</code>)</a> and synthesized in <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/SYNTHESIS.md">Law #21 &amp; Dead End #20</a>.
       </div>
 
       <h2 id="milestone-10">Milestone 10 Update: 3D No-Slip Baffle Wakes, Azimuthal Stokes Convergence, Marginal 5% <em>1T1L</em> Basin &amp; Subcritical <em>k</em> = 0 Bell Chugging (<code>017</code>)</h2>
@@ -633,7 +669,7 @@ uv run python plasma-nozzles/sim/exp001_mhd_kelvin_helmholtz.py
 uv run python grid-stability/sim/exp001_gfm_placement_and_saturation.py</code></pre>
 
       <p>
-        Next up: mapping Entry <code>017</code>&rsquo;s subcritical <em>k</em> = 0 bell-chugging fold (&psi; &isin; [0.25, 0.35]) alongside no-slip outer chamber/nozzle walls, stretched axial grids resolving the faceplate Stokes layer, and Noiray&ndash;Schuermans stochastic turbulence triggering in the quenched 3D smooth bell (<code>rocket-combustion/018</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
+        Next up: replacing the phenomenological cubic Crocco flame (&kappa;<sub>nl</sub> = 4.5, &omega;<sub>hp</sub> = 0.50) with physically grounded two-phase spray-vaporization / Arrhenius heat-release dynamics to test whether subcritical <em>k</em> = 0 chugging and <em>1T1L</em> triggering survive without ad-hoc cubic parameters, alongside higher-Re outer-wall scaling and multi-seed stochastic ensembles (<code>rocket-combustion/019</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
       </p>
 
       <footer>
