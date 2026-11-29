@@ -45,7 +45,7 @@ An open, general-purpose research notebook for tackling narrow, verifiable probl
 | [`015`](rocket-combustion/entries/015-3d-ns-partial-baffles-chugging.md) | Full 3D Cylindrical Compressible NS: Partial-Span Baffles, Mass-Conserving Cavities & Mode-Migration Cascade | ✅ | [Review #12](reviews/peer-review-12-rocket-015.md) (`1d0fae2`) |
 | [`016`](rocket-combustion/entries/016-3d-feed-chugging-triband.md) | Physical Crocco–Cheng Feed Chugging, Indirect Entropy–Chug Coupling & Tri-Band 3D Faceplate Audit | ✅ | [Review #13](reviews/peer-review-13-rocket-016.md) (`9dee502`) |
 | [`017`](rocket-combustion/entries/017-3d-noslip-wakes-bell-quench.md) | 3D Adiabatic No-Slip Baffle Wakes, Azimuthal Convergence, `1T1L` Port Basin & 5-Mode vs. $k=0$ Bell Audit | ✅ | [Review #14](reviews/peer-review-14-rocket-017.md) (`d5f6e39`) |
-| [`018`](rocket-combustion/entries/018-3d-stokes-walls-k0-fold-noise.md) | Stretched-Grid Outer-Wall Stokes Layers, Subcritical $k=0$ Fold, All-6-Mode Quench & Stochastic Triggering | 🟡 | *(Pending Review #15)* |
+| [`018`](rocket-combustion/entries/018-3d-stokes-walls-k0-fold-noise.md) | Stretched-Grid Outer-Wall Stokes Layers, Subcritical $k=0$ Fold, Radial Outer-Wall Quench & Stochastic Flip | ✅ | [Review #15](reviews/peer-review-15-rocket-018.md) |
 
 ### 2. Plasma Nozzles & MHD Propulsion ([`plasma-nozzles/`](./plasma-nozzles/) · [`SYNTHESIS.md`](./plasma-nozzles/SYNTHESIS.md))
 
