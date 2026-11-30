@@ -2,7 +2,7 @@
 
 Investigating thermoacoustic combustion instability in rocket chambers—modeling the feedback loop between acoustic pressure waves and unsteady heat release (Rayleigh criterion) to explore stabilization mechanisms, geometric damping, nonlinear triggering, and 1D/2D compressible Euler shock dynamics.
 
-> **Consolidated Monograph:** See [`SYNTHESIS.md`](./SYNTHESIS.md) for the unified quantitative design laws, documented dead ends, and verified scope across Entries `000`–`018`. Audit receipts are archived in [`../reviews/README.md`](../reviews/README.md).
+> **Consolidated Monograph:** See [`SYNTHESIS.md`](./SYNTHESIS.md) for the unified quantitative design laws, documented dead ends, and verified scope across Entries `000`–`019`. Audit receipts are archived in [`../reviews/README.md`](../reviews/README.md).
 
 ## Entries
 
@@ -27,3 +27,4 @@ Investigating thermoacoustic combustion instability in rocket chambers—modelin
 | [016-3d-feed-chugging-triband.md](./entries/016-3d-feed-chugging-triband.md) | Physical Crocco–Cheng Feed-System Chugging, Indirect Entropy–Chug Coupling & Tri-Band 3D Faceplate Audit | ✅ | [Review #13](../reviews/peer-review-13-rocket-016.md) (`9dee502`) |
 | [017-3d-noslip-wakes-bell-quench.md](./entries/017-3d-noslip-wakes-bell-quench.md) | 3D Adiabatic No-Slip Baffle Wakes, Azimuthal Convergence, `1T1L` Port Basin & 5-Mode vs. $k=0$ Bell Audit | ✅ | [Review #14](../reviews/peer-review-14-rocket-017.md) (`d5f6e39`) |
 | [018-3d-stokes-walls-k0-fold-noise.md](./entries/018-3d-stokes-walls-k0-fold-noise.md) | Stretched-Grid Outer-Wall Stokes Layers, Subcritical $k=0$ Fold, Radial Outer-Wall Quench & Stochastic Flip | ✅ | [Review #15](../reviews/peer-review-15-rocket-018.md) (`1f4afee`) |
+| [019-3d-spray-arrhenius-bell.md](./entries/019-3d-spray-arrhenius-bell.md) | First-Principles Two-Phase Spray Vaporization & Finite-Rate Arrhenius Combustion in the 3D Transonic Bell | 🟡 | *(Pending Review #16)* |
