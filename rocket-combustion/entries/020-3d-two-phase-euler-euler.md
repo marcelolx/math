@@ -1,15 +1,15 @@
-# Entry 020 — True Dilute Two-Phase Euler–Euler Spray EOS, Finite-Stokes Droplet Drag & Slip-Velocity Vaporization in the 3D Smooth-Bell Rocket Combustor
+# Entry 020 — True Dilute Two-Phase Euler–Euler Spray EOS, Finite-Stokes Droplet Drag, Slip-Velocity Runaway & Controlled Quench in the 3D Smooth-Bell Combustor
 
-- **Date:** 2026-12-02
-- **Status:** 🟡 Verified (Pending Independent Cross-Model Peer Review #17)
-- **Verification Script:** [`../sim/exp020_3d_two_phase_euler_euler.py`](../sim/exp020_3d_two_phase_euler_euler.py) (with 10-equation C99 RHS/RK2 kernel [`../sim/c_twophase_3d_kernel.c`](../sim/c_twophase_3d_kernel.c) + [`../sim/c_twophase_3d_wrapper.py`](../sim/c_twophase_3d_wrapper.py), compiled cleanly with zero `-Wall -Wextra` warnings)
+- **Date:** 2026-12-02 (initial draft `15166a6`; hardened after Peer Review #17)
+- **Status:** ✅ Verified (Audited & Hardened — [Peer Review #17](../../reviews/peer-review-17-rocket-020.md))
+- **Verification Script:** [`../sim/exp020_3d_two_phase_euler_euler.py`](../sim/exp020_3d_two_phase_euler_euler.py) (with 10-equation C99 RHS/RK2 kernel [`../sim/c_twophase_3d_kernel.c`](../sim/c_twophase_3d_kernel.c) + [`../sim/c_twophase_3d_wrapper.py`](../sim/c_twophase_3d_wrapper.py), compiled cleanly with zero `-Wall -Wextra` warnings and verified to `≤ 4.3e-15` against an independent pure-NumPy RHS re-implementation across 3 geometries)
 - **Metrics JSON:** [`../results/exp020_metrics.json`](../results/exp020_metrics.json)
 
 ---
 
 ## 1. Motivation, Governing Equations & Explicit Modeling Scope
 
-Entry `019` replaced phenomenological Crocco/high-pass/Erlang-4 closures with a conserved 3-species, 2-step finite-rate gas-phase kinetics solver ($L \to V \to P$), but—as hardened explicitly after Peer Review #16—its single-fluid ideal-gas equation of state $p = (\rho_g + \rho_\ell)RT$ let the unvaporized liquid species $L$ exert full ideal-gas partial pressure and assumed zero gas–droplet velocity slip ($\mathbf{u}_\ell \equiv \mathbf{u}_g$). Consequently, Entry `019` could not capture (i) true two-phase sound-speed depression $c_{\text{eq}}/c_g = 1/\sqrt{1 + Z}$, (ii) finite-Stokes acoustic droplet-drag attenuation (Marble 1970; Temkin & Dobbins 1966), or (iii) physical slip-velocity Priem–Heidmann/Ranz–Marshall vaporization driven by $|\mathbf{u}_g - \mathbf{u}_\ell|$ rather than gas velocity alone.
+Entry `019` replaced phenomenological Crocco/high-pass/Erlang-4 closures with a conserved 3-species, 2-step finite-rate gas-phase kinetics solver ($L \to V \to P$), but its single-fluid ideal-gas equation of state $p = (\rho_g + \rho_\ell)RT$ let the unvaporized liquid species $L$ exert full ideal-gas partial pressure and assumed zero gas–droplet velocity slip ($\mathbf{u}_\ell \equiv \mathbf{u}_g$). Consequently, Entry `019` could not capture (i) true two-phase sound-speed depression $c_{\text{eq}}/c_g = 1/\sqrt{1 + Z}$, (ii) finite-Stokes acoustic droplet-drag attenuation (Marble 1970; Temkin & Dobbins 1966), or (iii) physical slip-velocity Priem–Heidmann/Ranz–Marshall vaporization driven by $|\mathbf{u}_g - \mathbf{u}_\ell|$.
 
 Entry `020` upgrades the 3D cylindrical compressible Navier–Stokes smooth-bell solver to a **10-equation true dilute two-phase Euler–Euler continuum system**:
 
@@ -25,33 +25,43 @@ $$p = (\gamma - 1)\!\left(E_g - \tfrac{1}{2}\rho_g|\mathbf{u}_g|^2\right) = \rho
 $$\partial_t \rho_\ell + \nabla \cdot (\rho_\ell \mathbf{u}_\ell) = -\dot{\omega}_{\text{vap}}, \qquad \partial_t (\rho_\ell \mathbf{u}_\ell) + \nabla \cdot (\rho_\ell \mathbf{u}_\ell \mathbf{u}_\ell) = -\mathbf{F}_d - \dot{\omega}_{\text{vap}}\,\mathbf{u}_\ell,$$
 evolved with positivity-preserving pressureless Rusanov fluxes, reflective outer-wall and baffle boundaries ($F_{\ell,\text{mass}} = 0$), exact cylindrical centrifugal hoop source $\rho_\ell w_\ell^2/r$, and smooth velocity regularization $\mathbf{u}_\ell = (\mathbf{m}_\ell + \varepsilon_{\ell m}\mathbf{u}_g)/(\rho_\ell + \varepsilon_{\ell m})$ ($\varepsilon_{\ell m} = 10^{-12}$) in the burned tail.
 
-**Exact Action-Reaction Coupling & Second-Law Consistency:**
+**Exact Action-Reaction Coupling & Interphase Source Energy Cancellation:**
 - **Finite-Stokes drag:** $\mathbf{F}_d = \frac{\rho_\ell}{\tau_d}(\mathbf{u}_\ell - \mathbf{u}_g)$, where $\tau_d$ is the droplet momentum relaxation time and $Z = \rho_\ell / \rho_g$ is the local liquid-to-gas mass loading.
 - **Physical slip-velocity Ranz–Marshall vaporization & gas-phase Arrhenius combustion:**
   $$\dot{\omega}_{\text{vap}} = k_v \rho_\ell \!\left(\frac{p}{\bar{p}}\right)^{\alpha_p}\!\left(\frac{T_g}{T_b}\right)^{\alpha_T}\!\mathrm{Sh}_{\text{eff}}(|\mathbf{u}_g - \mathbf{u}_\ell|), \qquad \mathrm{Sh}_{\text{eff}} = 1 + \beta_u\!\left(\sqrt{|\mathbf{u}_g - \mathbf{u}_\ell|^2 + \varepsilon_u^2} - \varepsilon_u\right),$$
   $$\dot{\omega}_{\text{rxn}} = A_{\text{rxn}}\,\rho_v \!\left(\frac{p}{\bar{p}}\right)^{n_{\text{rxn}}}\!\exp\!\left[-\theta_a\!\left(\frac{T_b}{T_g} - 1\right)\right], \qquad Q_c = \frac{c_p(T_b - T_{\text{in}})}{Y_{\ell,\text{in}}} + L_v.$$
-- **Exact Total-Energy Cancellation & Non-Negative Entropy Production:** Defining $\mathcal{E}_{\text{total}} \equiv E_g + \frac{1}{2}\rho_\ell|\mathbf{u}_\ell|^2 + Q_c \rho_v + (Q_c - L_v + c_p T_{\text{in}})\rho_\ell$, all interphase drag, vaporization, and chemical sources cancel identically in $\partial_t \mathcal{E}_{\text{total}}$, while the internal-energy drag/vaporization dissipation is strictly non-negative: $\frac{\rho_\ell}{\tau_d}|\mathbf{u}_\ell - \mathbf{u}_g|^2 + \frac{1}{2}\dot{\omega}_{\text{vap}}|\mathbf{u}_\ell - \mathbf{u}_g|^2 \ge 0$.
+- **Interphase Source Energy Cancellation vs. Pressureless Spatial Liquid-KE Dissipation (Hardened per Review #17 M5):** Defining $\mathcal{E}_{\text{total}} \equiv E_g + \frac{1}{2}\rho_\ell|\mathbf{u}_\ell|^2 + Q_c \rho_v + (Q_c - L_v + c_p T_{\text{in}})\rho_\ell$, all interphase drag, vaporization, and chemical **sources** cancel identically in $\partial_t \mathcal{E}_{\text{total}}$, with strictly non-negative drag/vaporization viscous heating $\frac{\rho_\ell}{\tau_d}|\mathbf{u}_\ell - \mathbf{u}_g|^2 + \frac{1}{2}\dot{\omega}_{\text{vap}}|\mathbf{u}_\ell - \mathbf{u}_g|^2 \ge 0$. However, because the pressureless liquid continuum evolves $(\rho_\ell, \rho_\ell \mathbf{u}_\ell)$ without an independent liquid-energy equation, the spatial Rusanov flux **destroys** a small amount of liquid kinetic energy on velocity gradients rather than converting it to gas heat (`3.07e-5` on closed random IC; `5.7e-6` per time unit at open equilibrium), while total mass conservation is exact to machine precision (`0.00e+00` closed / `3.17e-15` open wave).
 
 ### Explicit Modeling Scope & Baseline Parameters
-- **Dilute point-volume spray limit:** Liquid volume fraction $\phi_\ell \ll 1$, monodisperse constant Stokes time $\tau_d$, isothermal liquid sensible enthalpy at $T_{\text{in}} = T_b/\Theta = 0.3333$ with constant latent heat $L_v = 0.12$ ($2.7\%$ of $Q_c = 4.3624$), no droplet–droplet collisions, and no secondary atomization/breakup.
+- **Dilute point-volume spray limit:** Liquid volume fraction $\phi_\ell \ll 1$, monodisperse constant Stokes time $\tau_d$, isothermal liquid sensible enthalpy at $T_{\text{in}} = T_b/\Theta = 0.3333$ with constant latent heat $L_v = 0.12$ ($2.75\%$ of $Q_c = 4.3624$; vapor enters gas with enthalpy $c_p T_{\text{in}}$), no droplet–droplet collisions, and no secondary atomization/breakup.
 - **Faceplate injection:** $Y_{\ell,\text{in}} = 0.55$ dispersed liquid + $1 - Y_{\ell,\text{in}} = 0.45$ cold carrier gas ($Z_{\text{in}} = 1.2222$), giving exact equilibrium sound-speed depression $c_{\text{eq}}/c_g = 1/\sqrt{1 + Z_{\text{in}}} = 0.671$ right at the faceplate.
-- **Baseline distributed-flame kinetics (`TP_DEF`):** $\Theta = 2.4$, $Y_{\ell,\text{in}} = 0.55$, $L_v = 0.12$, $k_v = 0.35$, $A_{\text{rxn}} = 18.0$, $\theta_a = 5.0$, $n_{\text{rxn}} = 0.6$, $\alpha_p = 0.3$, $\alpha_T = 0.5$, $\varepsilon_u = 0.02$, $\mathrm{Re} = 2000$ (no-slip outer wall unless noted). All 3D reacting runs use **axially flame-resolved stretched grids from Day 1** (`32xs`: `32×14×40`, $x$-stretch $1.5$, `n90 = 6–10` cells; `48xs`: `48×14×40`, `n90 = 9–15` cells; plus `nr = 20` radial check).
+- **Baseline distributed-flame kinetics (`TP_DEF`):** $\Theta = 2.4$, $Y_{\ell,\text{in}} = 0.55$, $L_v = 0.12$, $k_v = 0.35$, $A_{\text{rxn}} = 18.0$, $\theta_a = 5.0$, $n_{\text{rxn}} = 0.6$, $\alpha_p = 0.3$, $\alpha_T = 0.5$, $\varepsilon_u = 0.02$, $\mathrm{Re} = 2000$ (no-slip outer wall unless noted). All reacting 3D runs use axially stretched grids (`x_stretch = 1.5`) across **`32xs` (`32×14×40`), `48xs` (`48×14×40`, plus `n_θ = 60`), and `64xs` (`64×14×40`)** plus radial `nr = 20`.
 
 ---
 
-## 2. Experiment 1 — Exact Conservation, Marble–Temkin–Dobbins Analytical Cubic Benchmark & High-Rayleigh Drag Stability Window
+## 2. Independent Peer Review #17 Summary & Hardening Changes
 
-### 2.1 Exact 10-Equation Conservation & Zero-Drift Equilibrium
-- **Closed wavy reacting bell (`12×8×16`, random 3D initial velocities & densities, `tau_d = 0.40, beta_u = 5.0`, `dt = 2e-3, 1e-3, 5e-4`, `t = 0.4`):** Total mass drift `0.00e+00` (`< 1e-16`), inviscid total angular momentum drift `1.73e-18`–`8.67e-18`, `min_species = 2.51e-4 > 0`. Total energy $\mathcal{E}_{\text{total}}$ exhibits a small, $\Delta t$-independent `3.07e-5` dissipation due solely to the pressureless Rusanov numerical viscosity on rough liquid velocity gradients ($\frac{1}{2}\rho_\ell|\mathbf{u}_\ell|^2$ is not an independently evolved conserved scalar in pressureless Euler–Euler FVM).
-- **Exact source-energy conservation check (`uniform_slip_box`, straight periodic cylinder, `u_g = +0.15, u_l = -0.10`, reacting + drag + slip, `t = 0.4`):** Total mass error `3.77e-16`–`1.01e-15`, and $\mathcal{E}_{\text{total}}$ converges at **exact second order $O(\Delta t^2)$**: `8.52e-9` (`dt = 4e-3`) $\to$ `2.20e-9` (`dt = 2e-3`, ratio `3.87×`) $\to$ `5.58e-10` (`dt = 1e-3`, ratio `3.94×`), confirming exact algebraic cancellation of all drag, vaporization, and chemical energy sources.
+An independent read-only adversarial audit by Claude Opus 5.5 ([`reviews/peer-review-17-rocket-020.md`](../../reviews/peer-review-17-rocket-020.md); independent pure-NumPy RHS verification to `≤ 4.3e-15` across 3 geometries, bit-exact cache/JSON reproduction, and 37 fresh simulations on `15166a6`) returned **Major Revisions** with 3 Critical (`C1–C3`), 5 Moderate (`M1–M5`), and 6 Minor (`m1–m6`) findings. While verifying the 10-equation C99 kernel, analytical Marble benchmark, exact conservation, and **robustness of the controlled bell package (`tau_d = 0.05` on `32xs`/`48xs` and stochastic boundedness)**, it disproved the `32xs`/`48xs` bare-chamber absolute stabilization claims under axial refinement. All 13 items on the revision checklist were hardened in full:
+
+1. **Axial Grid Convergence of Bare `1T` & Richardson Extrapolation (`C1, Items #1–#2`):** Added all five `64xs` bare linear `1T` runs plus `48xs, n_θ = 60` (`+0.0095` vs. `+0.0086`, confirming azimuthal convergence). While bare `1T` at $\tau_d = 0.55$ climbs monotonically across `32xs → 48xs → 64xs` (`-0.0576 → -0.0134 → +0.0007`, Richardson $\alpha_\infty \approx +0.016$), the **Marble-drag differential $\alpha_{1T}(0.05) - \alpha_{1T}(0.55) \approx +0.022$** is grid-converged (`+0.0308 → +0.0220 → +0.0218`). Retracted the claim that finite-Stokes drag alone stabilizes bare `1T`.
+2. **`48xs` Bare Nonlinear Bomb Matrix, Re-Based $\beta_u$ Equilibria & Slip-Vaporization Runaway (`C2, M2, M3, Items #3, #6, #7`):** Relaxed matched $\beta_u \in \{10, 25\}$ axisymmetric bases on `48xs` and repeated the full $A_0 = 0.08$ bare `spin_1T` sweep on `48xs`. On `48xs`, Marble drag no longer quenches bare `spin_1T` at $\tau_d = 0.55$ (`3.62%` RMS, slope `-0.0064`), $\tau_d = 5.00$ erupts (`8.12%`, `+0.0117`), and **physical slip-velocity Ranz–Marshall genuinely triggers violent nonlinear runaways** at both $\tau_d = 0.55$ (`beta_u = 10 → 25`: `7.93% → 20.57%` RMS, `p_max = 2.72 p̄`) and $\tau_d = 5.00$ (`beta_u = 10 → 25`: `18.61% → 33.92%` RMS, `428.8%` peak, `p_max = 5.36 p̄`, `T_max = 1.30 T_b`)! Extended `32xs` $\tau_d = 0.05$ to `t = 200` (`30.62%` RMS unsaturated runaway, `p_max = 3.37 p̄`), added `1T`-modal slopes (`12%`/`44%` on `32xs`), excluded `t < 1.0` from dynamic peak slip (`slip_peak_dyn`), and verified that the **controlled 5-baffle + `5.0%` cavity + $\psi = 0.25$ package quenches even fine-mist $\tau_d = 0.05$ bombs on both `32xs` (`0.035%`) and `48xs` (`0.050%`)** and keeps $k_v = 0.15, A_0 = 0.30$ decaying cleanly through `t = 200` (`0.53%`).
+3. **Grid-Dependent High-Rayleigh Window & Controlled Perturbations (`C3, Item #4`):** Ran `n_rxn = 1.2, alpha_p = 0.5` across `32xs`, `48xs` (plus `t = 1000` for $\tau_d = 1.50, 5.00$), and `64xs`, disclosing its absence on `32xs` and strong amplification on `64xs` (`88.6%` at $\tau_d = 0.05$, `11.7%` growing at $\tau_d = 5.00$), confirmed $\tau_d = 1.50$ decays to `1.87e-13` at `t = 1000`, and verified controlled $A_0 = 10^{-3}$ `1L` linear perturbations from converged `48xs` bases (`α = -0.047, -0.054, -0.041`).
+4. **Matched $A_0 = 0$ Reference Subtraction for Baffled Cavities & `w1R = 3.16` Check (`M1, Item #5`):** Subtracted matched $A_0 = 0$ baffled references from every baffled/cavity linear run, revealing true `48xs` `cavTP(w1R = 3.50)` `1R` damping of **`α_pk = -0.1787` (`750×` attenuation)** vs. degraded **`-0.1461` (`176×`)** when retuned down to bare `w1R = 3.16`; disclosed `+10%` `w1L` detuning (`1.8014` vs. `48xs` `1.634`).
+5. **Axis Viscous Stress Fix, Marble Refinement, Open Energy Budget, Local $\sigma$-Exponents & Prose Sync (`M4, M5, m1–m5, Items #8–#13`):** Fixed radial viscous shear to exact $\tau_{r\theta} = \mu r\,\partial_r(w/r)$ in `c_twophase_3d_kernel.c` (rigid-rotation torque drops from `-0.444 μΩ` to **`1.57e-16`–`2.36e-14`** across `nr = 8..64`, shifting `Re = 2000` 3D `1T` by only `8.4e-6`), added `nr = 14/20/28` Marble `1R` refinement (`0.0102 → 0.0048 → 0.0025`), documented pressureless Rusanov liquid-KE loss honestly (`M5`), added `48xs` (`1.36%`) and `σ = 0.004` (`2.97%`) fine-mist stochastic stress checks + local $\sigma$-exponents (`1.94 / 2.18`), and fixed all six `m3` prose/JSON discrepancies.
+
+---
+
+## 3. Experiment 1 — Exact Conservation, Rigid-Rotation Viscous Check, Marble Benchmark & Grid-Dependent High-Rayleigh Window
+
+### 3.1 10-Equation Conservation, Rigid-Body Rotation & Zero-Drift Equilibrium
+- **Closed wavy reacting bell (`12×8×16`, random 3D IC, `tau_d = 0.40, beta_u = 5.0`, `dt = 2e-3, 1e-3, 5e-4`, `t = 0.4`):** Total mass drift **`0.00e+00`** (`< 1e-16`), inviscid total angular momentum drift **`1.73e-18`–`8.67e-18`**, `min_species = 5.79e-4 > 0`. Total energy $\mathcal{E}_{\text{total}}$ drops by a $\Delta t$-independent `3.07e-5` solely because pressureless Rusanov spatial fluxes destroy liquid kinetic energy on rough velocity gradients without converting it to heat.
+- **Exact interphase-source energy conservation (`uniform_slip_box`, straight periodic cylinder, `u_g = +0.15, u_l = -0.10`, reacting + drag + slip, `t = 0.4`):** Total mass error `3.77e-16`–`1.01e-15`, and $\mathcal{E}_{\text{total}}$ converges at **exact second order $O(\Delta t^2)$**: `8.52e-9` (`dt = 4e-3`) $\to$ `2.20e-9` (`dt = 2e-3`, `3.87×`) $\to$ `5.58e-10` (`dt = 1e-3`, `3.94×`).
+- **Exact rigid-body rotation viscous test ($w = \Omega r$, $\Omega = 1.3, \mu = 0.01$, `m1` hardened):** With $\tau_{r\theta} = \mu r\,\partial_r(w/r)$ using exact cell centroids `r_bar`, maximum viscous torque and total viscous RHS residual vanish to machine precision across all radial grids: `nr = 8` (`1.57e-16` / `2.05e-16`), `nr = 16` (`4.84e-16` / `6.29e-16`), `nr = 32` (`3.30e-15` / `4.29e-15`), `nr = 64` (`2.36e-14` / `3.06e-14`).
 - **Open-domain flux budget & equilibrium drift (`32xs`, $\tau_d = 0.55$, $\mathrm{Re} = 2000$, no-slip):**
-  - Unperturbed equilibrium (`t = 40`): `max|dp/p_bar| = 3.83e-11`, `final_rhs_max = 4.6e-11`, open mass-budget error **`1.97e-12`**, open energy-budget error `8.12e-6`.
-  - Active 3D wave (`spin_1T`, $A_0 = 0.03$, `t = 12`): open mass-budget error **`3.17e-15`**, open energy-budget error `2.64e-6`.
+  - Unperturbed equilibrium (`t = 40`): `max|dp/p_bar| = 3.83e-11`, `final_rhs_max = 1.19e-12` (axisymmetric base residual `4.53e-11`), open mass-budget error **`1.97e-12`**. The tracked open energy flux exhibits a steady `5.7e-6` per time unit leak (`2.26e-4` over `t = 40`, `rel_E_err = 8.12e-6`) due to pressureless Rusanov liquid-KE dissipation and boundary liquid-KE flux inconsistency; total mass conservation remains exact (`3.17e-15` on the active `A_0 = 0.03` `spin_1T` wave, `rel_E_err = 2.64e-6`).
 
-### 2.2 Exact Marble (1970) / Temkin–Dobbins (1966) Analytical Cubic Dispersion Benchmark
-For a quiescent inviscid two-phase gas ($Z = \rho_\ell/\rho_g = 0.35$, $k_v = A_{\text{rxn}} = 0$, sound speed $c_g = 1.0$) in a closed 3D disk (`4×14×40`, $A_0 = 10^{-4}$), linear acoustic modes of wavenumber $k \in \{s_{11} = 1.8412\,(1T),\; s_{02} = 3.8317\,(1R)\}$ satisfy the exact cubic dispersion relation:
-$$\lambda^3 + \frac{1 + Z}{\tau_d}\lambda^2 + k^2 c_g^2 \lambda + \frac{k^2 c_g^2}{\tau_d} = 0.$$
-Subtracting the single-phase ($Z = 0$) grid numerical damping baseline ($\alpha_{\text{base},1T} = -0.00787$, $\alpha_{\text{base},1R} = -0.05063$), the 3D C99 solver reproduces BOTH the equilibrium-to-frozen sound-speed transition ($\omega / (k c_g): 1/\sqrt{1+Z} = 0.8607 \to 1.000$) AND the non-monotonic Stokes drag attenuation curve across two decades of $\mathrm{St} = \omega \tau_d$:
+### 3.2 Exact Marble (1970) / Temkin–Dobbins (1966) Analytical Cubic Dispersion Benchmark
+For a quiescent inviscid two-phase gas ($Z = \rho_\ell/\rho_g = 0.35$, $k_v = A_{\text{rxn}} = 0$, $c_g = 1.0$) in a closed 3D disk (`4×14×40`, $A_0 = 10^{-4}$), linear acoustic modes $k \in \{s_{11} = 1.8412\,(1T),\; s_{02} = 3.8317\,(1R)\}$ satisfy $\lambda^3 + \frac{1 + Z}{\tau_d}\lambda^2 + k^2 c_g^2 \lambda + \frac{k^2 c_g^2}{\tau_d} = 0$. Subtracting the single-phase ($Z = 0$) grid numerical damping ($\alpha_{\text{base},1T} = -0.00787$, $\alpha_{\text{base},1R} = -0.05063$) yields frequency errors of **`0.00%–0.36%`** and drag-damping errors of **`0.00002–0.0102`**:
 
 | Mode | $Z$ | $\tau_d$ | $\mathrm{St} = \omega\tau_d$ | Exact $(\alpha_{\text{ex}}, \omega_{\text{ex}})$ | 3D PDE $(\Delta\alpha_{\text{drag}}, \omega_{\text{num}})$ | $\Delta\alpha$ Error | $\omega$ Error |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -59,115 +69,130 @@ Subtracting the single-phase ($Z = 0$) grid numerical damping baseline ($\alpha_
 | `1T` | 0.35 | 0.05 | 0.08 | `(-0.0162, 1.5855)` | `(-0.0145, 1.5855)` | `+0.0018` | **`0.00%`** |
 | `1T` | 0.35 | 0.25 | 0.40 | `(-0.0768, 1.6058)` | `(-0.0753, 1.6052)` | `+0.0015` | `0.04%` |
 | `1T` | 0.35 | 0.55 | 0.92 | `(-0.1317, 1.6720)` | `(-0.1281, 1.6758)` | `+0.0036` | `0.23%` |
-| `1T` | 0.35 | 1.50 | 2.70 | `(-0.1021, 1.7993)` | `(-0.1018, 1.7990)` | **`+0.0003`** | `0.02%` |
-| `1T` | 0.35 | 5.00 | 9.19 | `(-0.0346, 1.8371)` | `(-0.0346, 1.8372)` | **`-0.0000`** | `0.01%` |
+| `1T` | 0.35 | 1.50 | 2.70 | `(-0.1021, 1.7993)` | `(-0.1018, 1.7990)` | `+0.0003` | `0.02%` |
+| `1T` | 0.35 | 5.00 | 9.19 | `(-0.0346, 1.8371)` | `(-0.0346, 1.8372)` | `-0.0000` | `0.01%` |
 | `1R` | 0.00 | — | 0.00 | `( 0.0000, 3.8317)` | `( 0.0000, 3.8457)` | `+0.0000` | `0.37%` |
 | `1R` | 0.35 | 0.05 | 0.17 | `(-0.0698, 3.3056)` | `(-0.0596, 3.3146)` | `+0.0102`* | `0.27%` |
-| `1R` | 0.35 | 0.25 | 0.87 | `(-0.2681, 3.4645)` | `(-0.2676, 3.4708)` | **`+0.0005`** | `0.18%` |
+| `1R` | 0.35 | 0.25 | 0.87 | `(-0.2681, 3.4645)` | `(-0.2676, 3.4708)` | `+0.0005` | `0.18%` |
 | `1R` | 0.35 | 0.55 | 2.03 | `(-0.2528, 3.6923)` | `(-0.2559, 3.6842)` | `-0.0031` | `0.22%` |
 | `1R` | 0.35 | 1.50 | 5.72 | `(-0.1132, 3.8101)` | `(-0.1156, 3.8185)` | `-0.0025` | `0.22%` |
-| `1R` | 0.35 | 5.00 | 19.15 | `(-0.0349, 3.8297)` | `(-0.0350, 3.8434)` | **`-0.0001`** | `0.36%` |
+| `1R` | 0.35 | 5.00 | 19.15 | `(-0.0349, 3.8297)` | `(-0.0350, 3.8434)` | `-0.0001` | `0.36%` |
 
-*\*At `1R, tau_d = 0.05`, the `+0.0102` residual matches the sound-speed scaling of single-phase HLLC grid damping: $(1 - 0.861)\times 0.0506 = 0.0070$.*
+*\*Spatial refinement of the worst point (`1R, tau_d = 0.05`, `m2`) proves the `+0.0102` residual is strictly spatial HLLC discretization error, converging cleanly at second order: **`+0.01015` (`nr=14, nth=40`, `err_w=0.27%`) $\to$ `+0.00484` (`nr=20, nth=40`, `err_w=0.14%`) $\to$ `+0.00251` (`nr=28, nth=56`, `err_w=0.07%`)**.*
 
-### 2.3 Flame-Resolved Reacting Bases & High-Rayleigh Non-Monotonic Marble-Drag Stability Window
-All 11 baseline (`n_rxn = 0.6, alpha_p = 0.3`) axisymmetric smooth-bell bases converged to machine/near-machine steady state (`rhs_max = 1.0e-11`–`1.2e-9`) across `32xs`, `48xs`, `nr = 20`, free-slip, and `k_v = 0.15`, with tight axial convergence of the distributed flame centroid ($x_f = 0.313$ on `32xs` vs. `0.316` on `48xs` and `0.307` on `nr = 20` at $\tau_d = 0.55$), complete chamber burnout ($T_{\text{core,end}} = 0.796\text{--}0.797 \approx T_b$, $Y_{\ell,\text{end}} \le 0.0026$, $Y_{v,\text{end}} < 10^{-4}$), and exact near-faceplate two-phase sound-speed depression ($c_{g,0} = 0.648 \to c_{\text{eq},0} = 0.456$ at $Z_0 \approx 1.0$, chamber-averaged $Z_{\text{ch}} = 0.135\text{--}0.141$).
+### 3.3 Flame-Resolved Reacting Bases & Grid-Dependent High-Rayleigh Marble-Drag Window (`C3`)
+All baseline (`n_rxn = 0.6, alpha_p = 0.3`) axisymmetric smooth-bell bases converged cleanly (`rhs_max = 1.0e-11`–`1.2e-9` across `32xs`, `48xs`, `64xs` [with `64xs, tau_d = 0.05` decaying slowly to `8.8e-7` at `t = 1200`], `nr = 20`, free-slip, and matched $\beta_u \in \{10, 25\}$ bases), with tight axial flame-centroid convergence ($x_f = 0.313 \to 0.316 \to 0.317$ across `32xs → 48xs → 64xs` at $\tau_d = 0.55$), baseline burnout $Y_{\ell,\text{end}} \le 0.0029$, $T_{\text{core,end}} = 0.796\text{--}0.797$ (slow-vaporization $k_v = 0.15$ retains partial burnout $Y_{\ell,\text{end}} = 0.0375$, $T_{\text{core,end}} = 0.778$), and exact near-faceplate two-phase sound-speed depression ($c_{g,0} = 0.648 \to c_{\text{eq},0} = 0.456$).
 
-**Discovery #1 — High-Rayleigh Non-Monotonic Marble-Drag Longitudinal Stability Window (`48xs`, `n_rxn = 1.2, alpha_p = 0.5`):** Raising pressure coupling from `(0.6, 0.3)` to `(1.2, 0.5)` pushes bare-chamber Rayleigh driving past nozzle/viscous damping, exposing a textbook **two-sided droplet-size stability window** (`t = 350`, Figure 1C):
-- **Too fine ($\tau_d = 0.05$, $\mathrm{St} \ll 1$):** Droplets track gas acoustic oscillations with negligible slip $\implies$ vanishing drag dissipation $\implies$ **self-excited longitudinal limit cycle** (`rhs = 11.9`, faceplate peak-to-peak `40.1%` of $\bar{p}$!).
-- **Optimal Stokes window ($\tau_d = 0.20, 0.55$, $\mathrm{St} \sim O(1)$):** Peak phase-lagged Marble drag completely stabilizes the bare reacting chamber to steady state (**`rhs = 1.84e-8`** at $\tau_d = 0.20$; **`9.08e-10`** at $\tau_d = 0.55$, `0.00%` ripple!).
-- **Marginally coarse ($\tau_d = 1.50$):** Weakly decaying (`rhs = 4.33e-6`, still decaying cleanly at $t = 350$).
-- **Too coarse ($\tau_d = 5.00$, $\mathrm{St} \gg 1$):** Ballistic droplets decouple ($\mathbf{F}_d \propto 1/\tau_d \to 0$) $\implies$ **instability returns** (`rhs = 0.125`, growing `0.55%` oscillation!).
+**Grid Dependence of the High-Rayleigh (`n_rxn = 1.2, alpha_p = 0.5`) Longitudinal Window (`C3`):** Testing all 5 $\tau_d$ across `32xs`, `48xs`, and `64xs` (Figure 1C) reveals strong axial grid sensitivity:
 
-![Marble-Temkin-Dobbins Analytical Benchmark and High-Rayleigh Drag Stability Window](../results/exp020_marble_drag_bases.png)
-
----
-
-## 3. Experiment 2 — 3D Reacting Bell Linear Stokes Sweep, Axial/Radial Convergence & Cavity Retuning
-
-Linear $A_0 = 10^{-4}$ perturbations ($t = 35$) were run across all 5 Stokes times on `32xs`, verified axially on `48xs` ($\tau_d \in \{0.05, 0.55, 5.00\}$), radially at `nr = 20` ($\tau_d = 0.55$), and free-slip (`32xs_fs`, $\tau_d = 0.55$).
-
-| Grid & Config | $\tau_d$ | `1T` $\alpha \pm \Delta\alpha_{\text{win}}$ ($\omega$) | `1R` $\alpha \pm \Delta\alpha_{\text{win}}$ ($\omega$) | `1L` $\alpha \pm \Delta\alpha_{\text{win}}$ ($\omega$) | `k0` $\alpha \pm \Delta\alpha_{\text{win}}$ |
+| Grid ($t = 350$) | $\tau_d = 0.05$ | $\tau_d = 0.20$ | $\tau_d = 0.55$ | $\tau_d = 1.50$ | $\tau_d = 5.00$ |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Bare `32xs` (NS) | 0.05 | `-0.0268 ± 0.0013` (`1.683`) | `-0.0952 ± 0.0248` (`3.043`) | `-0.2319 ± 0.0415` (`1.704`) | `-0.0917 ± 0.0042` |
-| Bare `32xs` (NS) | 0.20 | `-0.0409 ± 0.0010` (`1.687`) | `-0.2500 ± 0.0960` (`3.088`) | `-0.1076 ± 0.0391` (`1.585`) | `-0.0919 ± 0.0042` |
-| Bare `32xs` (NS) | 0.55 | **`-0.0576 ± 0.0009`** (`1.704`) | `-0.1655 ± 0.0598` (`3.343`) | `-0.1181 ± 0.0290` (`1.794`) | `-0.0926 ± 0.0044` |
-| Bare `32xs` (NS) | 1.50 | `-0.0492 ± 0.0008` (`1.734`) | `-0.1538 ± 0.0493` (`3.358`) | `-0.0214 ± 0.0673` (`1.774`) | `-0.0937 ± 0.0024` |
-| Bare `32xs` (NS) | 5.00 | `-0.0528 ± 0.0030` (`1.747`) | `-0.1630 ± 0.0434` (`3.348`) | `-0.0208 ± 0.0660` (`1.726`) | `-0.0947 ± 0.0022` |
-| **Bare `48xs` (NS)** | **0.05** | **`+0.0086 ± 0.0010`** (`1.675`) | `-0.0250 ± 0.0081` (`3.019`) | `-0.0852 ± 0.0016` (`1.623`) | — |
-| **Bare `48xs` (NS)** | **0.55** | **`-0.0134 ± 0.0009`** (`1.693`) | **`-0.1165 ± 0.0153`** (`3.160`) | `-0.0892 ± 0.0026` (`1.634`) | — |
-| **Bare `48xs` (NS)** | **5.00** | **`-0.0070 ± 0.0003`** (`1.727`) | `-0.0664 ± 0.0083` (`3.275`) | `-0.0857 ± 0.0035` (`1.643`) | — |
-| Bare `32xs` (`nr=20`, NS) | 0.55 | `-0.0371 ± 0.0007` (`1.711`) | `-0.1747 ± 0.0801` (`3.323`) | — | — |
-| Bare `32xs` (Free-Slip) | 0.55 | `-0.0464 ± 0.0015` (`1.647`) | `-0.1452 ± 0.0837` (`3.059`) | — | — |
+| **`32xs`** (no window) | stable `1.8e-8` (`-0.046`) | stable `1.9e-13` (`-0.070`) | stable `1.8e-13` (`-0.080`) | stable `7.3e-11` (`-0.063`) | stable `1.6e-8` (`-0.041`) |
+| **`48xs`** | unstable `11.9`, ptp `40.1%` | stable `1.8e-8` (`-0.045`) | stable `9.1e-10` (`-0.053`) | stable `4.3e-6` (`-0.024`)* | growing `0.125`, ptp `0.55%`* |
+| **`64xs`** | unstable `59.7`, ptp `88.6%` | stable `2.6e-8` (`-0.045`) | stable `5.6e-10` (`-0.055`) | stable `3.5e-5` (`-0.021`) | growing `2.12`, ptp `11.8%` |
 
-### Key Linear Physics Findings
-1. **Discovery #2 — Transverse `1T` Marble-Drag Stabilization Transition on `48xs`:** Even at baseline `(n_rxn = 0.6, alpha_p = 0.3)`, resolving the flame on `48xs` (`n90 = 13–15`) removes `~0.04` of `32xs` axial numerical dissipation and exposes a **true physical `1T` stability transition**: bare `1T` is **linearly unstable at fine mist** ($\tau_d = 0.05$: **`+0.0086 ± 0.0010`**), **quenched cleanly by Marble drag at $\tau_d = 0.55$** (**`-0.0134 ± 0.0009`**, $\Delta\alpha = -0.0220$), and rises back toward neutral at coarse spray ($\tau_d = 5.00$: `-0.0070 ± 0.0003`). Simultaneously, `1R` damping increases **$4.7\times$** at $\tau_d = 0.55$ (`-0.0250 → -0.1165 → -0.0664`).
-2. **Monotonic Two-Phase Sound-Speed Frequency Shifts (`48xs`):** As $\tau_d$ increases from equilibrium (`0.05`) to frozen (`5.00`), every chamber eigenfrequency shifts monotonically upward—$\omega_{1T}: 1.675 \to 1.693 \to 1.727$ (`+3.1%`, `-8.4%` below burned $s_{11} = 1.841$), $\omega_{1R}: 3.019 \to 3.160 \to 3.275$ (`+8.5%`, `-17.5%` below burned $s_{02} = 3.832$), and $\omega_{1L}: 1.623 \to 1.634 \to 1.643$ (`-22%` below $\pi/L_a = 2.094$, because longitudinal waves spend roughly half their transit in the dense near-faceplate $Z_0 \approx 1.0$ spray zone).
-3. **Baffles & `5.0%` Acoustic Cavities (`tau_d = 0.55`, Sliding-Peak Envelope Decay $\alpha_{\text{pk}}$):** Because resonant Helmholtz cavities split `1T` into two coupled eigenmodes with a classic beat node near $t \approx 12$, single-window exponential fits across the node are distorted (`+0.039 ± 0.086`), whereas the sliding-peak envelope $\alpha_{\text{pk}}$ (`t ∈ [4, 32]`) and `t = 2 → 32` attenuation ratio cleanly quantify true damping:
-   - On `48xs`, adding 5 no-slip baffles + `5.0%` cavities (`cavTP`, tuned to $\omega_{1T} = 1.7041, \omega_{1L} = 1.8014, \omega_{1R} = 3.5000$) increases `1T` envelope damping **$6.1\times$** (`-0.0144 → -0.0883`) and boosts attenuation from `1.8×` to **`84.7×`** over $t = 35$!
-   - On `32xs`, baffles alone (`-0.1204`, `44.0×`), Entry-019 cavities (`-0.1027`, `43.1×`), and `cavTP` (`-0.1020`, `42.7×`) perform nearly identically on `1T` because Entry `019`'s $\omega_{1T} = 1.7175$ sits within `0.8%` of $\omega_{1T,\text{TP}} = 1.7041$. On `1R`, the static baffle wake projects `~1.6e-6` (`0.00016%` of $\bar{p}$) onto $J_0(s_{02} r)$, capping linear $A_0 = 10^{-4}$ `1R` decay at that benign static floor (`att = 26–29×`); note also that `cavTP` used $\omega_{1R} = 3.50$ (still `+10%` above the `48xs` two-phase `1R` frequency `3.16`), leaving further radial-cavity retuning margin if `1R` were ever destabilized.
+*\*At $t = 1000$ on `48xs`, $\tau_d = 1.50$ converges to **`1.87e-13`** (confirming stability), while $\tau_d = 5.00$ keeps growing slowly (`rhs = 0.214`, ptp `1.10%`, slope `+0.0010`). Controlled $A_0 = 10^{-3}$ `1L` perturbations launched from the converged `48xs` bases confirm clean linear decay inside the window: $\tau_d = 0.20$ (`α = -0.0470`), $\tau_d = 0.55$ (`-0.0538`), $\tau_d = 1.50$ (`-0.0411`). Note that while the non-monotonic Marble-drag ordering (`0.55` maximally damped vs. `0.05` and `5.00` least damped) holds on ALL three grids, the two-sided stability window disappears on `32xs` due to axial numerical dissipation and its unstable edge amplitudes (`40.1% → 88.6%` and `0.55% → 11.8%`) are not converged between `48xs` and `64xs`.*
+
+![Marble-Temkin-Dobbins Analytical Benchmark and Grid-Dependent High-Rayleigh Drag Window](../results/exp020_marble_drag_bases.png)
 
 ---
 
-## 4. Experiment 3 — Physical Slip-Velocity Ranz–Marshall Tug-of-War & Full 3D Nonlinear Bomb Audit
+## 4. Experiment 2 — 3D Bare `1T` Axial Convergence (`32xs → 48xs → 64xs`) & Floor-Subtracted Cavity Damping
 
-### 4.1 Discovery #3: Fine-Mist Subcritical `1T` Eruption vs. Marble-Drag Quench & Slip-Vaporization Tug-of-War (`32xs`, Bare Bell, $A_0 = 0.08$, $t = 100$)
+### 4.1 Axial & Azimuthal Convergence of Bare `1T` (`C1`) and Two-Phase Frequency Shifts
 
-| Bare Bell Case ($A_0 = 0.08$, `32xs`) | $\tau_d$ | $\beta_u$ | Tail $\|p'\|/\bar{p}$ | Dynamic AC RMS | Mean $\Delta\bar{p}/\bar{p}$ | Tail $\max|p'|/\bar{p}$ | Tail $E_{\text{PE}}$ Slope | Peak Slip $\|\mathbf{u}_g - \mathbf{u}_\ell\|$ | Dom. Mode | Final $\max|\mathrm{RHS}/V|$ |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `spin_1T` | **0.05** | 0 | **`9.721%`** | `9.720%` | `+0.190%` | **`42.76%`** | **`+0.0274`** | `0.0539` | `1T` (91%) | `2.3e+00` |
-| `spin_1T` | **0.05** | 10 | **`9.737%`** | `9.735%` | `+0.224%` | **`43.10%`** | **`+0.0278`** | `0.0539` | `1T` (91%) | `2.3e+00` |
-| `spin_1T` | **0.05** | 25 | **`9.770%`** | `9.766%` | `+0.274%` | **`43.95%`** | **`+0.0283`** | `0.0539` | `1T` (91%) | `2.3e+00` |
-| `spin_1T` | **0.55** | 0 | `0.083%` | `0.083%` | `-0.002%` | `0.46%` | **`-0.1177`** | `0.0603` | `1T` (92%) | `3.9e-03` |
-| `spin_1T` | **0.55** | 10 | `0.128%` | `0.125%` | `+0.028%` | `0.65%` | `-0.1010` | `0.0603` | `1T` (88%) | `6.2e-03` |
-| `spin_1T` | **0.55** | 25 | `0.200%` | `0.198%` | `+0.026%` | `0.98%` | `-0.0959` | `0.0603` | `1T` (89%) | `1.0e-02` |
-| `stand_1T` | **0.55** | 25 | `0.423%` | `0.421%` | `-0.038%` | `2.88%` | `-0.0945` | `0.0576` | `1T` (91%) | `1.0e-02` |
-| `spin_1T` | **5.00** | 0 | `0.131%` | `0.131%` | `-0.001%` | `0.66%` | **`-0.1215`** | `0.0887` | `1T` (94%) | `6.9e-03` |
-| `spin_1T` | **5.00** | 10 | `0.061%` | `0.059%` | `-0.012%` | `0.30%` | `-0.0920` | `0.0940` | `1T` (87%) | `1.3e-02` |
-| `spin_1T` | **5.00** | 25 | `0.129%` | `0.118%` | `-0.051%` | `0.51%` | **`-0.0749`** | **`0.1032`** | `1T` (74%) | `1.8e-02` |
-| `stand_1T` | **5.00** | 25 | `0.460%` | `0.433%` | `-0.156%` | `3.54%` | `-0.0999` | **`0.1152`** | `1T` (83%) | `2.0e-02` |
+| Grid & Mode | $\tau_d = 0.05$ | $\tau_d = 0.20$ | $\tau_d = 0.55$ | $\tau_d = 1.50$ | $\tau_d = 5.00$ | Drag Shift $\alpha(0.05) - \alpha(0.55)$ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Bare `32xs` `1T` | `-0.0268 ± 0.0013` (`1.683`) | `-0.0409 ± 0.0010` (`1.687`) | `-0.0576 ± 0.0009` (`1.704`) | `-0.0492 ± 0.0008` (`1.734`) | `-0.0528 ± 0.0030` (`1.747`) | `+0.0308` |
+| Bare `48xs` `1T` | `+0.0086 ± 0.0010` (`1.675`) | — | `-0.0134 ± 0.0009` (`1.693`) | — | `-0.0070 ± 0.0003` (`1.727`) | **`+0.0220`** |
+| Bare `48xs` (`n_θ=60`) `1T` | `+0.0095 ± 0.0010` (`1.674`) | — | `-0.0124 ± 0.0009` (`1.692`) | — | — | **`+0.0219`** |
+| **Bare `64xs` `1T`** | **`+0.0225 ± 0.0011`** (`1.686`) | **`+0.0125 ± 0.0011`** (`1.689`) | **`+0.0007 ± 0.0009`** (`1.703`) | **`+0.0001 ± 0.0006`** (`1.724`) | **`+0.0100 ± 0.0003`** (`1.737`) | **`+0.0218`** |
+| **3-Grid Richardson $\alpha_\infty$** | `+0.0447` ($p_{\text{eff}}=1.69$) | — | **`+0.0161`** ($p_{\text{eff}}=2.26$) | — | `+0.0342` ($p_{\text{eff}}=1.84$) | **`≈ +0.022`** |
+| Bare `48xs` `1R` | `-0.0250 ± 0.0081` (`3.019`) | — | `-0.1165 ± 0.0153` (`3.160`) | — | `-0.0664 ± 0.0083` (`3.275`) | `+0.0915` |
+| Bare `48xs` `1L` | `-0.0852 ± 0.0016` (`1.623`) | — | `-0.0892 ± 0.0026` (`1.634`) | — | `-0.0857 ± 0.0035` (`1.643`) | `+0.0040` |
 
-Three crisp physical conclusions emerge from Figure 2C:
-1. **Fine-mist nonlinear `1T` eruption ($\tau_d = 0.05$):** Even though bare `1T` is linearly damped on `32xs` (`-0.0268`, while linearly unstable `+0.0086` on `48xs`), an $A_0 = 0.08$ spinning `1T` bomb erupts into a violent **`9.72%` RMS (`42.8%` peak, still growing at `slope_E = +0.0274` at `t = 100`)** spinning `1T` instability! Because slip is small at $\tau_d = 0.05$, cranking $\beta_u$ from `0 → 25` adds only `+0.5%` relative amplitude (`9.721% → 9.770%`).
-2. **Marble drag quenches the exact same bare bomb at $\tau_d \ge 0.55$:** Raising $\tau_d$ from `0.05` to `0.55` turns a `42.8%`-peak nonlinear `1T` eruption into a **rapid exponential quench** (`slope_E = -0.1177`, tail `0.083%` RMS)!
-3. **Physical slip-velocity Ranz–Marshall weakens damping monotonically with $\tau_d$ without triggering:** At $\tau_d = 0.55$, raising $\beta_u: 0 \to 25$ weakens energy decay by **`19%`** (`-0.1177 → -0.0959`) and doubles tail RMS (`0.083% → 0.200%`). At $\tau_d = 5.00$—where ballistic droplet slip reaches **`0.103–0.115`**—raising $\beta_u: 0 \to 25$ weakens energy decay by **`38%`** (`-0.1215 → -0.0749`), yet still fails to trigger bare `1T` or standing `1T`.
+**Key Linear Findings (Hardened per `C1`):**
+1. **Robust Marble-Drag Shift (`Δα ≈ -0.022`), Non-Converged Bare Sign:** Azimuthal resolution is converged (`n_θ = 40 → 60` shifts `1T` by `≤ 0.001`), whereas axial refinement monotonically lifts bare `1T` across `32xs → 48xs → 64xs` (`p_eff = 1.69–2.26`). On `64xs`, bare `1T` at $\tau_d = 0.55$ reaches `+0.0007 ± 0.0009` (Richardson $\alpha_\infty \approx +0.016$), proving that **finite-Stokes Marble drag does NOT stabilize the bare chamber by itself**. The robust continuum physics law is the **relative drag damping increment**: optimal Stokes drag ($\tau_d \approx 0.55\text{--}1.50$) lowers bare `1T` growth by **`Δα ≈ -0.022`** relative to fine mist ($\tau_d = 0.05$) and **`Δα ≈ -0.009`** relative to coarse spray ($\tau_d = 5.00$), while boosting `48xs` `1R` damping `4.7×`.
+2. **Monotonic Two-Phase Frequency Shifts (`48xs` / `64xs`):** From $\tau_d = 0.05 \to 5.00$, eigenfrequencies rise monotonically as droplets decouple from acoustic waves: `48xs` $\omega_{1T}: 1.675 \to 1.693 \to 1.727$ (`-9.0%` to `-6.2%` below burned $s_{11} = 1.841$; `64xs`: `1.686 → 1.703 → 1.737`), $\omega_{1R}: 3.019 \to 3.160 \to 3.275$ (`-21.2%` to `-14.5%` below $s_{02} = 3.832$), and $\omega_{1L}: 1.623 \to 1.634 \to 1.643$ (`-22%` below $\pi/L_a = 2.094$). Radial/wall checks on `32xs` ($\tau_d = 0.55$): `nr = 20` gives `1T = -0.0371` (`1.711`), free-slip gives `1T = -0.0464` (`1.647`).
 
-### 4.2 Full 6-Mode Nonlinear Bomb Suite on Controlled Bell (`5.0%` Cavities + 5 Baffles + Feed $\psi = 0.25$, $\tau_d = 0.55, \beta_u = 10$, $t = 100$)
+### 4.2 Matched $A_0 = 0$ Floor-Subtracted Baffle & Cavity Damping (`M1`)
+Subtracting matched $A_0 = 0$ baffled reference runs (identical cavities, base, and time grid) removes the benign `m = 0` static baffle wake (`1.3–1.6e-6` on `32xs`, `3.1–3.3e-6` on `48xs`; `1T` floor `< 1e-16` by 5-fold symmetry) and exposes the true linear cavity performance at $\tau_d = 0.55$:
 
-| Controlled Case ($\tau_d = 0.55$, $\psi = 0.25$) | Grid | $A_0$ | Tail $\|p'\|/\bar{p}$ | Dynamic AC RMS | Mean $\Delta\bar{p}/\bar{p}$ | Tail $\max|p'|/\bar{p}$ | Tail $E_{\text{PE}}$ Slope | Final $\max|\mathrm{RHS}/V|$ | Verdict |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `spin_1T` | `32xs` | 0.08 | `0.034%` | `0.032%` | `-0.012%` | `0.56%` | `+0.0009`* | `3.5e-05` | **Quenched** (static baffle shift) |
-| `stand_1T` | `32xs` | 0.08 | `0.032%` | `0.030%` | `-0.012%` | `0.56%` | `+0.0011`* | `3.8e-05` | **Quenched** (static baffle shift) |
-| `spin_2T` | `32xs` | 0.08 | `0.034%` | `0.032%` | `-0.012%` | `0.56%` | `+0.0011`* | `6.0e-06` | **Quenched** (static baffle shift) |
-| `1R` | `32xs` | 0.08 | `0.036%` | `0.033%` | `-0.012%` | `0.56%` | `+0.0003`* | **`8.2e-07`** | **Quenched** (static baffle shift) |
-| `1L` | `32xs` | 0.08 | `0.035%` | `0.033%` | `-0.012%` | `0.56%` | `-0.0020` | `7.5e-06` | **Quenched** (static baffle shift) |
-| `bulk_k0` | `32xs` | 0.08 | `0.068%` | `0.067%` | `-0.013%` | `1.17%` | `-0.0129` | `1.0e-04` | **Quenched** |
-| **`spin_1T`** | **`48xs`** | **0.08** | **`0.057%`** | `0.054%` | `-0.019%` | `0.69%` | **`-0.0244`** | `2.5e-03` | **Quenched (`48xs` verified)** |
-| **`bulk_k0`** | **`48xs`** | **0.08** | **`0.375%`** | `0.369%` | `-0.067%` | `1.26%` | **`-0.0560`** | `2.8e-02` | **Decaying cleanly (`48xs`)** |
-| `bulk_k0` ($k_v = 0.35$) | `32xs` | **0.30** | `0.317%` | `0.299%` | `+0.106%` | `1.67%` | **`-0.1115`** | `5.3e-03` | **Quenched (`100×` drop)** |
-| `bulk_k0` ($k_v = 0.15$) | `32xs` | **0.30** | `2.259%` | `1.984%` | `+1.080%` | `4.53%` | **`-0.0814`** | `1.0e-01` | **Decaying cleanly** (no fold) |
+| Config (`τ_d = 0.55`) | Grid | `1T` Raw / Sub $\alpha_{\text{pk}}$ | `1T` Sub Att. | `1R` Raw $\alpha_{\text{pk}}$ | `1R` Static Floor | **`1R` Sub $\alpha_{\text{pk}}$** | **`1R` Sub Att.** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Bare | `32xs` | `-0.0572` / `-0.0572` | `6.4×` | `-0.1938` | `0` | `-0.1938` | `547×` |
+| Baffles only (`0%` cav) | `32xs` | `-0.1204` / `-0.1204` | `44.0×` | `-0.1093` | `1.31e-6` | `-0.1895` | `887×` |
+| Entry-019 `5%` (`cavE19`) | `32xs` | `-0.1027` / `-0.1027` | `43.1×` | `-0.1059` | `1.56e-6` | `-0.1628` | `327×` |
+| `cavTP` (`w1R = 3.50`) | `32xs` | `-0.1020` / `-0.1020` | `42.7×` | `-0.1179` | `1.36e-6` | `-0.1874` | `1060×` |
+| Bare | `48xs` | `-0.0144` / `-0.0144` | `1.8×` | `-0.1307` | `0` | `-0.1307` | `72.7×` |
+| **`cavTP` (`w1R = 3.50`)** | **`48xs`** | **`-0.0883`** / **`-0.0883`** | **`84.7×`** | `-0.0911` | `3.14e-6` | **`-0.1787`** | **`750×`** |
+| `cavTP316` (`w1R = 3.16`) | `48xs` | — | — | `-0.0843` | `3.25e-6` | `-0.1461` | `176×` |
 
-*\*On `32xs` controlled bombs, `p_rms = 0.032–0.036%` with `final_rhs_max = 8.2e-7`–`3.8e-5` is the static 3D steady-state pressure shift created by adding 5 no-slip baffles and $\beta_u = 10$ to the unbaffled $\beta_u = 0$ axisymmetric reference field $p_b$—NOT a dynamic oscillation.*
-
-![3D Reacting Bell Stokes Sweep, Cavity Retuning and Slip-Velocity Ranz-Marshall Audit](../results/exp020_stokes_bell_slip_audit.png)
+Two subtle cavity lessons follow directly from `M1` & `m5`: (i) on `48xs`, `cavTP` (`w1T = 1.7041, w1R = 3.5000, w1L = 1.8014`—note `w1L` sits `+10%` above the `48xs` `1L` frequency `1.634`) boosts `1T` envelope damping **`6.1×`** (`84.7×` attenuation) and achieves a true floor-subtracted `1R` attenuation of **`750×`** (`-0.1787`), whereas lowering `w1R` to the bare `48xs` frequency `3.16` *reduces* `1R` damping to `-0.1461` (`176×`) because the coupled Helmholtz cavity shifts the radial eigenmode upward; (ii) on `32xs`, adding `5%` cavities slightly reduces sliding-peak `1T` envelope slope vs. baffles alone (`-0.1204 → -0.1020`) due to resonant coupled-mode splitting (`t ≈ 12` beat node), while maintaining `~43×` total attenuation.
 
 ---
 
-## 5. Experiment 4 — Coupled-Path Brownian $\Delta t$-Invariance & Stochastic Turbulence Audit
+## 5. Experiment 3 — `48xs` Slip-Velocity Ranz–Marshall Runaway vs. Full Controlled Bomb Quench (`C2, M2, M3`)
 
-All stochastic runs use the full controlled smooth bell (`32xs`, 5 no-slip baffles + `5.0%` cavities + nonlinear check-valve feed $\psi = 0.25$ + slip-velocity vaporization $\beta_u = 10$), driven by 6-mode broadband white-in-time flame heat-release fluctuations:
-1. **Coupled-path Brownian $\Delta t$-invariance (`dt_f = 8e-4` vs. `dt_c = 1.6e-3`, $t = 12$, $\sigma = 0.0020$, $\tau_d = 0.55$, Figure 3A):** Relative $L_2$ trajectory error **`rel_E_diff = 5.04e-4`**, **`rel_p_rms_diff = 2.80e-4`** ($E_{\text{PE}}(12) = 7.1264\times 10^{-5}$ vs. $7.1264\times 10^{-5}$), verifying exact Ito $\sigma/\sqrt{\Delta t}$ scaling in the 10-equation C99 kernel.
-2. **4-seed stochastic ensemble (`seeds = {101, 202, 303, 404}`, $\sigma = 0.0020$, $t = 120$, Figure 3B):**
-   - **$\tau_d = 0.05$:** `p_rms = 1.277% ± 0.075%`, `ac_rms = 1.275%`, `E_pe = 5.14e-5`, 11-mode completeness `62.0%` (`k0 = 23.1%`, `1T = 13.2%`, `1L = 3.9%`). All 4 seeds remain strictly bounded—confirming that 5 baffles + `5.0%` cavities completely suppress the fine-mist bare `1T` instability!
-   - **$\tau_d = 0.55$:** `p_rms = 1.271% ± 0.102%`, `ac_rms = 1.270%`, `E_pe = 5.18e-5`, 11-mode completeness `63.5%` (`k0 = 23.2%`, `1T = 15.6%`, `1L = 4.4%`). Because baffle + cavity damping (`~ -0.10` to `-0.25`) dominates over the `~0.02` Marble drag differential, both Stokes regimes share the same `1.27%` linear-response floor with zero $k = 0$ chug flip (note the geometric axial flame-projection ratio `1L/k0 = 1.16`).
-3. **Unconfounded same-seed $\sigma$-scaling (`seed = 101`, $\tau_d = 0.55$, $\sigma \in \{0.0005, 0.0020, 0.0040\}$, Figure 3C):** `p_rms = 0.3335% → 1.2782% → 2.7151%`, `E_pe = 3.482e-6 → 5.103e-5 → 2.308e-4`, giving exact linear-response scaling exponents **`d(log E_PE)/d(log σ) = 2.005`** and **`d(log p_rms)/d(log σ) = 1.003`** across an $8\times$ forcing range!
+### 5.1 Bare Smooth Bell ($A_0 = 0.08$ `spin_1T`, $t = 100$): `32xs` Artifact vs. `48xs` Re-Based Slip Runaway
+To remove base-flow confounding (`M2`), all `48xs` $\beta_u > 0$ runs start from matched $\beta_u$-relaxed axisymmetric equilibria, and `32xs` reports pure `1T`-modal energy slopes alongside total $E_{\text{PE}}$ slopes; dynamic peak slip (`slip_peak_dyn`) excludes $t < 1.0$ to remove the $t = 0$ IC slip artifact (`M3`):
 
-![Coupled Brownian dt-Invariance, 4-Seed Stochastic Response and Same-Seed Sigma-Scaling](../results/exp020_twophase_stochastic.png)
+| Bare `spin_1T` ($A_0 = 0.08$) | Grid | $\tau_d$ | $\beta_u$ | Tail RMS | Tail Peak | $E_{\text{PE}}$ Slope | `1T`-Modal Slope | $p_{\max}/\bar{p}$ | $T_{\max}/T_b$ | Dyn. Peak Slip ($t \ge 1$) | Verdict |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| `32xs` (`t = 100`) | `32xs` | 0.05 | 0 | `9.72%` | `42.8%` | `+0.0274` | `+0.0271` | `1.49` | `1.04` | `0.0141` | Unsaturated runaway* |
+| `32xs` (`t = 200` ext.) | `32xs` | 0.05 | 0 | **`30.62%`** | **`230.9%`** | `+0.0196` | — | **`3.37`** | `1.16` | — | Unsaturated runaway (`t=200`) |
+| `32xs` (`t = 100`) | `32xs` | 0.55 | `0 → 25` | `0.08→0.20%` | `0.46→0.98%` | `-0.118→-0.096` | **`-0.118→-0.103`** (`-12%`) | `1.20→1.22` | `1.02→1.03` | `0.045→0.048` | `32xs` numerical quench |
+| `32xs` (`t = 100`) | `32xs` | 5.00 | `0 → 25` | `0.13→0.13%` | `0.66→0.51%` | `-0.122→-0.075` | **`-0.122→-0.068`** (`-44%`) | `1.19→1.25` | `1.03→1.04` | `0.089→0.103` | `32xs` numerical quench |
+| **`48xs` bare** | **`48xs`** | **0.05** | **0** | **`22.31%`** | **`143.0%`** | **`+0.0357`** | `+0.0339` | **`2.50`** | `1.10` | `0.0385` | **Runaway (unsaturated)** |
+| **`48xs` bare** | **`48xs`** | **0.55** | **0** | **`3.62%`** | `11.2%` | **`-0.0064`** | `-0.0064` | `1.22` | `1.02` | `0.0451` | **Near-neutral (NOT quenched)** |
+| **`48xs` bare (re-based)** | **`48xs`** | **0.55** | **10** | **`7.93%`** | `27.7%` | **`+0.0137`** | `+0.0136` | `1.35` | `1.04` | `0.1048` | **Slip-triggered growth!** |
+| **`48xs` bare (re-based)** | **`48xs`** | **0.55** | **25** | **`20.57%`** | **`164.2%`** | **`+0.0491`** | `+0.0471` | **`2.72`** | `1.19` | `0.3597` | **Violent slip runaway!** |
+| **`48xs` bare** | **`48xs`** | **5.00** | **0** | **`8.12%`** | `27.4%` | **`+0.0117`** | `+0.0117` | `1.35` | `1.05` | `0.1454` | **Erupting!** |
+| **`48xs` bare (re-based)** | **`48xs`** | **5.00** | **10** | **`18.61%`** | **`132.0%`** | **`+0.0401`** | `+0.0383` | **`2.39`** | `1.16` | `0.4139` | **Slip runaway!** |
+| **`48xs` bare (re-based)** | **`48xs`** | **5.00** | **25** | **`33.92%`** | **`428.8%`** | **`+0.0450`** | `+0.0399` | **`5.36`** | **`1.30`** | **`0.6973`** | **Extreme ballistic runaway!** |
+
+**Critical Physical Insight (`C2` Hardened):** On the flame-resolved `48xs` grid (Figure 2C), the `32xs` "Marble-drag quench / Ranz–Marshall without triggering" result was masked by `~0.04` of axial numerical dissipation. Once resolved on `48xs`: (i) non-monotonic Marble-drag ordering survives ($\tau_d = 0.55$ is the least unstable at $\beta_u = 0$: `3.62%`, slope `-0.0064`, vs. `22.31%` at $\tau_d = 0.05$ and `8.12%` at $\tau_d = 5.00$), **but** it separates near-neutral persistence from violent runaway rather than quenching the bare chamber; and (ii) **physical slip-velocity Ranz–Marshall vaporization (`beta_u = 10, 25`) genuinely triggers violent transverse `1T` runaways** at both optimal ($\tau_d = 0.55$: `7.93% → 20.57%`) and coarse ballistic ($\tau_d = 5.00$: `18.61% → 33.92%`, `p_max = 5.36 p̄`, dynamic slip `0.697`) droplet sizes!
+
+### 5.2 Full Controlled-Bell Bomb Suite (`5.0%` Cavities + 5 No-Slip Baffles + Feed $\psi = 0.25$, $\beta_u = 10$)
+
+| Controlled Case ($\psi = 0.25$) | Grid | $\tau_d$ | $A_0$ | $t_{\text{end}}$ | Tail RMS | Dynamic AC RMS | Mean $\Delta\bar{p}/\bar{p}$ | Tail Peak | $E_{\text{PE}}$ Slope | Final $\max|\mathrm{RHS}/V|$ | Verdict |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| `spin_1T`, `stand_1T`, `2T`, `1R`, `1L` | `32xs` | 0.55 | 0.08 | 100 | `0.032–0.036%` | `0.030–0.033%` | `-0.012%` | `0.56%` | `~0`* | `8.2e-7`–`3.8e-5` | **Quenched** (static floor) |
+| `bulk_k0` | `32xs` | 0.55 | 0.08 | 100 | `0.068%` | `0.067%` | `-0.013%` | `1.17%` | `-0.0129` | `1.0e-4` | **Quenched** |
+| **`spin_1T` (fine mist!)** | **`32xs`** | **0.05** | **0.08** | **100** | **`0.035%`** | `0.026%` | `-0.024%` | `0.56%` | `-0.0021` | `9.0e-5` | **Quenched** (static floor) |
+| **`spin_1T` (fine mist!)** | **`48xs`** | **0.05** | **0.08** | **100** | **`0.050%`** | `0.043%` | `-0.026%` | `0.65%` | `+0.0017`* | `1.2e-3` | **Quenched (`48xs` verified)** |
+| **`spin_1T`** | **`48xs`** | **0.55** | **0.08** | **100** | **`0.057%`** | `0.054%` | `-0.019%` | `0.69%` | `-0.0244` | `2.5e-3` | **Quenched (`48xs` verified)** |
+| **`bulk_k0`** | **`48xs`** | **0.55** | **0.08** | **100** | **`0.375%`** | `0.369%` | `-0.067%` | `1.26%` | `-0.0560` | `2.8e-2` | **Decaying cleanly (`48xs`)** |
+| `bulk_k0` ($k_v = 0.35$) | `32xs` | 0.55 | 0.30 | 100 | `0.317%` | `0.299%` | `+0.106%` | `1.67%` | `-0.1115` | `5.3e-3` | **Quenched (`100×` drop)** |
+| `bulk_k0` ($k_v = 0.15$) | `32xs` | 0.55 | 0.30 | 100 | `2.259%` | `1.984%` | `+1.080%` | `4.53%` | `-0.0814` | `1.0e-1` | **Decaying cleanly** |
+| **`bulk_k0` ($k_v = 0.15$, ext.)** | **`32xs`** | **0.55** | **0.30** | **200** | **`0.529%`** | `0.493%` | `-0.193%` | `1.74%` | **`-0.0435`** | `1.8e-2` | **Confirmed no fold (`t=200`)** |
+
+*\*Controlled `p_rms = 0.032–0.057%` with `final_rhs_max = 8.2e-7`–`2.5e-3` is the benign 3D static mean shift of 5 no-slip baffles + $\beta_u = 10$ relative to the unbaffled $\beta_u = 0$ axisymmetric reference $p_b$.*
+
+![3D Bare 1T Convergence, Floor-Subtracted Cavity Damping and 48xs Bare Slip Runaway vs Control Quench](../results/exp020_stokes_bell_slip_audit.png)
 
 ---
 
-## 6. Conclusions, Candidate Law & Open Next Frontier
+## 6. Experiment 4 — Coupled-Path Brownian $\Delta t$-Invariance & Controlled Stochastic Audit (`M4, m4`)
 
-1. **True Dilute Two-Phase Euler–Euler Solver Verified to Analytical Precision:** The 10-equation C99 kernel achieves machine-precision closed and open mass conservation (`1e-16` / `3.2e-15`), exact $O(\Delta t^2)$ interphase source-energy conservation (`8.5e-9 → 2.2e-9 → 5.6e-10`), `3.8e-11` equilibrium drift, and reproduces the exact Marble–Temkin–Dobbins analytical cubic dispersion curves for both `1T` and `1R` to `0.00%–0.36%` frequency error and `0.0001–0.0036` drag-damping error across two decades of Stokes number.
-2. **Candidate Law #23 — Non-Monotonic Finite-Stokes Marble-Drag Stabilization & Slip-Vaporization Tug-of-War:** In a true dilute two-phase Euler–Euler rocket combustor, droplet inertia introduces **two competing finite-Stokes mechanisms**: (a) **non-monotonic Marble acoustic drag attenuation** peaking at $\mathrm{St} = \omega\tau_d \sim O(1)$, which creates both a **two-sided longitudinal stability window** at elevated pressure coupling ($n_{\text{rxn}} = 1.2$, unstable at $\tau_d = 0.05$ and $5.0$, stabilized to `rhs = 9.1e-10` at $\tau_d = 0.55$) and a **transverse `1T` stability transition** (`48xs` bare `1T`: `+0.0086` unstable at $\tau_d = 0.05$ with `42.8%`-peak nonlinear eruption, quenched to `-0.0134` and `0.083%` RMS at $\tau_d = 0.55$); and (b) **physical slip-velocity Ranz–Marshall vaporization**, which scales with $|\mathbf{u}_g - \mathbf{u}_\ell|$ and weakens bare `1T` decay by `19%` ($\tau_d = 0.55$) to `38%` ($\tau_d = 5.0$, $\beta_u = 25$) without triggering bare waves for $\tau_d \ge 0.55$. Meanwhile, 5 baffles + `5.0%` cavities + $\psi = 0.25$ feed quench all 6 nonlinear bombs (verified on `48xs`), keep even slow-vaporization $A_0 = 0.30$ $k = 0$ decaying (`-0.081`), and yield exact linear-response stochastic scaling ($E_{\text{PE}} \propto \sigma^{2.005}$) with zero $k = 0$ flip across both $\tau_d = 0.05$ and $0.55$.
-3. **Next Physical Frontier (Entry `021`):** Polydisperse droplet size distribution (multi-bin Stokes spectra + secondary Weber-number droplet breakup under high-amplitude acoustic slip) and non-isothermal droplet heating + real-gas supercritical EOS.
+All stochastic runs use the full controlled smooth bell (`5` no-slip baffles + `5.0%` `cavTP` + nonlinear check-valve feed $\psi = 0.25$ + $\beta_u = 10$) under 6-mode broadband flame forcing (geometric axial projection ratio `1L/k0 = 1.16`):
+1. **Coupled-path Brownian $\Delta t$-invariance (`dt_f = 8e-4` vs. `dt_c = 1.6e-3`, $t = 12$, $\sigma = 0.0020$, $\tau_d = 0.55$, Figure 3A):** `rel_E_diff = 5.04e-4`, `rel_p_rms_diff = 2.80e-4` ($E_{\text{PE}}(12) = 7.1264\times 10^{-5}$ vs. $7.1264\times 10^{-5}$).
+2. **Controlled 4-seed stochastic ensemble (`32xs`, $\sigma = 0.0020$, $t = 120$) + `48xs` & $\sigma = 0.0040$ fine-mist stress checks (Figure 3B):**
+   - `32xs`, $\tau_d = 0.05$: `p_rms = 1.277% ± 0.075%`, `E_pe = 5.14e-5`, 11-mode completeness `62.0%` (`k0 = 23.1%`, `1T = 13.2%`, `1L = 3.9%`); stationary/bounded across all 4 seeds (individual tail slopes range `-0.0042` to `+0.0092` consistent with finite-window stationary fluctuations).
+   - `32xs`, $\tau_d = 0.55$: `p_rms = 1.271% ± 0.102%`, `E_pe = 5.18e-5`, 11-mode completeness `63.5%` (`k0 = 23.2%`, `1T = 15.6%`, `1L = 4.4%`), zero $k = 0$ escape.
+   - **`48xs` stress check (`tau_d = 0.05`, `seed = 101`, $\sigma = 0.0020$, $t = 120$):** Stationary and bounded at **`p_rms = 1.36%`** (`ac = 1.35%`, `peak = 10.9%`, `slope_E = -0.0043`, `1T = 26%`, `T_max = 1.15 T_b`, only `+7%` above `32xs`'s `1.27%`).
+   - **High-forcing stress check (`32xs`, `tau_d = 0.05`, `seed = 505`, $\sigma = 0.0040$, $t = 120$):** Bounded at **`p_rms = 2.97%`** (`peak = 18.4%`, `k0 = 38%`, `T_max = 1.27 T_b`, zero runaway).
+3. **Same-seed $\sigma$-scaling (`32xs`, `seed = 101`, $\tau_d = 0.55$, $\sigma \in \{0.0005, 0.0020, 0.0040\}$, Figure 3C, hardened per `M4`):** `p_rms = 0.3335% → 1.2782% → 2.7151%`, `E_pe = 3.482e-6 → 5.103e-5 → 2.308e-4`. While the 3-point fit gives `2.005`, the **local exponents** are **`1.94`** ($\sigma: 0.0005 \to 0.0020$) and **`2.18`** ($\sigma: 0.0020 \to 0.0040$), where `peak |p'|` reaches `20.0%` and `T_max = 1.29 T_b`—demonstrating **near-quadratic forced response becoming weakly nonlinear at $\sigma = 0.004$**, with zero stochastic escape.
+
+![Coupled Brownian dt-Invariance, Controlled Stochastic Response and Local Sigma-Scaling](../results/exp020_twophase_stochastic.png)
+
+---
+
+## 7. Hardened Conclusions, Law #23 & Next Frontier
+
+1. **10-Equation Dilute Two-Phase Euler–Euler C99 Solver Independently Verified:** Independent pure-NumPy RHS re-implementation matches all 10 equations to `≤ 4.3e-15` across 3 geometries; rigid-body rotation viscous torque is exact (`1.6e-16`–`2.4e-14`); closed/open mass conservation (`0` / `3.2e-15`), exact $O(\Delta t^2)$ uniform interphase-source energy conservation, and Marble–Temkin–Dobbins `1T`/`1R` analytical cubic dispersion (`0.00%–0.36%` frequency error, `0.00002–0.0102` $\Delta\alpha_{\text{drag}}$ error converging `0.0102 → 0.0048 → 0.0025` across `nr = 14/20/28`) all pass. Pressureless Rusanov spatial fluxes dissipate liquid KE (`3.1e-5` closed, `5.7e-6/t` open equilibrium).
+2. **Verified Law #23 — Finite-Stokes Marble-Drag Differential, Bare Slip-Vaporization Runaway & Robust Control-Package Quench:**
+   - **Relative Marble-drag damping is grid-robust (`Δα_1T ≈ -0.022`, `4.7×` `1R` boost), NOT a standalone bare-chamber stabilizer:** Across `32xs → 48xs → 64xs`, optimal Stokes droplets ($\tau_d \approx 0.55\text{--}1.50$) robustly lower bare `1T` growth by `Δα ≈ -0.022` relative to fine mist ($\tau_d = 0.05$) and shift eigenfrequencies monotonically upward ($\omega_{1T}: 1.675 \to 1.727$, $\omega_{1R}: 3.019 \to 3.275$), but `64xs` bare `1T` remains neutral/unstable (`+0.0007` at $\tau_d = 0.55$, Richardson $\alpha_\infty \approx +0.016$), and the High-Rayleigh (`n_rxn = 1.2`) longitudinal window is resolution-dependent (absent on `32xs`, amplified on `64xs`).
+   - **True finite-Stokes slip-velocity Ranz–Marshall triggers violent bare-chamber runaways on `48xs`:** Once axially resolved (`48xs`, re-based $\beta_u$ equilibria), bare `spin_1T` ($A_0 = 0.08$) fails to quench even at $\tau_d = 0.55, \beta_u = 0$ (`3.62%`), erupts at $\tau_d = 5.00, \beta_u = 0$ (`8.12%`), and under slip-velocity vaporization ($\beta_u = 10, 25$) runs away violently at BOTH $\tau_d = 0.55$ (`20.57%`, `p_max = 2.72 p̄`) and coarse ballistic $\tau_d = 5.00$ (`33.92%` RMS, `428.8%` peak, `p_max = 5.36 p̄`, `T_max = 1.30 T_b`, dynamic slip `0.697`).
+   - **The 5-baffle + `5.0%` cavity + $\psi = 0.25$ feed package remains robust across the entire two-phase Stokes spectrum:** Floor-subtracted `48xs` damping reaches `84.7×` on `1T` and `750×` on `1R` (`w1R = 3.50`, outperforming bare-frequency retuning `3.16` at `176×`); all nonlinear bombs—including fine-mist $\tau_d = 0.05$ on `48xs` (`0.050%`) and slow-vaporization $k_v = 0.15, A_0 = 0.30$ to `t = 200` (`0.53%`)—quench cleanly; and controlled stochastic forcing remains bounded across `32xs` (`1.27–1.28%`), `48xs` (`1.36%`), and $\sigma = 0.004$ (`2.97%`, local scaling slopes `1.94 / 2.18`).
+3. **Next Physical Frontier (Entry `021`):** Polydisperse multi-bin droplet size distributions with Weber-number secondary acoustic breakup (testing whether slip-induced droplet shattering dynamically shifts coarse $\tau_d = 5.00$ sprays into the Marble-drag band or toward fine-mist instability) plus non-isothermal droplet heating and real-gas supercritical EOS.

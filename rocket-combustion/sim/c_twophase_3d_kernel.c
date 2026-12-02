@@ -685,13 +685,16 @@ void tp_compute_rhs_c(
                 double eRp = c->eta_Rp_c[IDX2(i, j, nr)];
                 size_t base = IDX3(i, j, 0, nr, nth);
                 size_t bface_base = ((size_t)i * nr + j) * (nth + 1);
+                double rb_lo = (j == 0) ? -c->r_bar[IDX2(i, 0, nr)] : c->r_bar[IDX2(i, j - 1, nr)];
+                double rb_hi = (j == nr - 1) ? (2.0 * Rm_i - c->r_bar[IDX2(i, nr - 1, nr)]) : c->r_bar[IDX2(i, j + 1, nr)];
+                double inv_drb_span = 1.0 / (rb_hi - rb_lo);
                 for (int k = 0; k < nth; k++) {
                     size_t id = base + k;
                     size_t off_lo = (size_t)i * pe_stride_x + (size_t)(j + 1) * nth + k;
                     size_t off_hi = (size_t)i * pe_stride_x + (size_t)(j + 3) * nth + k;
                     double dudr = (Pe[1 * pe_stride_v + off_hi] - Pe[1 * pe_stride_v + off_lo]) * inv_dr_span;
                     double dvdr = (Pe[2 * pe_stride_v + off_hi] - Pe[2 * pe_stride_v + off_lo]) * inv_dr_span;
-                    double dwdr = (Pe[3 * pe_stride_v + off_hi] - Pe[3 * pe_stride_v + off_lo]) * inv_dr_span;
+                    double dwdr = (Pe[3 * pe_stride_v + off_hi] - Pe[3 * pe_stride_v + off_lo]) * inv_drb_span;
                     double T_lo = Pe[4 * pe_stride_v + off_lo] / dmax(Pe[0 * pe_stride_v + off_lo], 1e-10);
                     double T_hi = Pe[4 * pe_stride_v + off_hi] / dmax(Pe[0 * pe_stride_v + off_hi], 1e-10);
                     double dTdr = (T_hi - T_lo) * inv_dr_span;
@@ -817,6 +820,8 @@ void tp_compute_rhs_c(
                 }
                 double wL = c->wL_ef[jf], wR = c->wR_ef[jf], inv_drf = 1.0 / (Rm_i * deta_f[jf]);
                 double inv_ref = (ref_f > 1e-12) ? (1.0 / ref_f) : 0.0;
+                double rbL_ef = c->r_bar[IDX2(i, jf - 1, nr)], rbR_ef = c->r_bar[IDX2(i, jf, nr)];
+                double inv_drb_ef = 1.0 / (rbR_ef - rbL_ef);
                 for (int k = 0; k < nth; k++) {
                     size_t idL = IDX3(i, jf - 1, k, nr, nth), idR = IDX3(i, jf, k, nr, nth);
                     size_t eL = (size_t)i * pe_stride_x + (size_t)(jf + 1) * nth + k;
@@ -828,7 +833,8 @@ void tp_compute_rhs_c(
                     double TLe = Pe[4 * pe_stride_v + eL] / dmax(rLe, 1e-10), TRe = Pe[4 * pe_stride_v + eR] / dmax(rRe, 1e-10);
                     double yvLe = Pe[5 * pe_stride_v + eL], yvRe = Pe[5 * pe_stride_v + eR];
 
-                    double dudr = (uRe - uLe) * inv_drf, dvdr = (vRe - vLe) * inv_drf, dwdr = (wRe - wLe) * inv_drf;
+                    double dudr = (uRe - uLe) * inv_drf, dvdr = (vRe - vLe) * inv_drf;
+                    double d_wr_dr = (wRe / rbR_ef - wLe / rbL_ef) * inv_drb_ef;
                     double dTdr = (TRe - TLe) * inv_drf, dyvdr = (yvRe - yvLe) * inv_drf;
                     double dudx = wL * du_dx_c[idL] + wR * du_dx_c[idR], dvdx = wL * dv_dx_c[idL] + wR * dv_dx_c[idR];
                     double dwdx = wL * dw_dx_c[idL] + wR * dw_dx_c[idR], dTdx = wL * dT_dx_c[idL] + wR * dT_dx_c[idR];
@@ -839,7 +845,7 @@ void tp_compute_rhs_c(
                     double uf = wL * uLe + wR * uRe, vf = wL * vLe + wR * vRe, wf = wL * wLe + wR * wRe, rf = wL * rLe + wR * rRe;
                     double div_ef = dudx + dvdr + (vf + dwdt) * inv_ref;
                     double txx = mu * (2.0 * dudx - (2.0 / 3.0) * div_ef), trr = mu * (2.0 * dvdr - (2.0 / 3.0) * div_ef);
-                    double txr = mu * (dudr + dvdx), txt = mu * (dudt * inv_ref + dwdx), trt = mu * (dwdr - wf * inv_ref + dvdt * inv_ref);
+                    double txr = mu * (dudr + dvdx), txt = mu * (dudt * inv_ref + dwdx), trt = mu * (ref_f * d_wr_dr + dvdt * inv_ref);
                     double qx = -k_th * dTdx, qr = -k_th * dTdr, jve = -D_v * rf * (nxe_f * dyvdx + nre_f * dyvdr);
                     double fx_v = nxe_f * txx + nre_f * txr, fr_v = nxe_f * txr + nre_f * trr, ft_v = nxe_f * txt + nre_f * trt;
                     double fu = Sm_f * fx_v, fv = Sm_f * fr_v, fw = Sm_f * ref_f * ft_v;

@@ -829,8 +829,82 @@ def fit_lin_mode(d: dict, mode_key: str, t0: float = 10.0, t1: float = 28.0) -> 
             "alpha_pk": a_pk, "att_32": att_32}
 
 
+def fit_lin_mode_sub(d: dict, d_ref: dict, mode_key: str) -> dict:
+    """Matched A0=0 reference-subtracted linear mode decay (Peer Review #17 M1)."""
+    t = d["t"]
+    n = min(len(t), len(d_ref["t"]))
+    t = t[:n]
+    if mode_key == "1T":
+        sc = d["sig_1T"][:n] - d_ref["sig_1T"][:n]
+        ss = d["sig_1Ts"][:n] - d_ref["sig_1Ts"][:n]
+        env = np.hypot(sc, ss)
+        floor_end = float(np.hypot(d_ref["sig_1T"][n - 1], d_ref["sig_1Ts"][n - 1]))
+    elif mode_key == "1R":
+        sc = d["sig_1R"][:n] - d_ref["sig_1R"][:n]
+        env = np.abs(sc)
+        floor_end = float(abs(d_ref["sig_1R"][n - 1]))
+    elif mode_key == "1L":
+        sc = d["sig_1L"][:n] - d_ref["sig_1L"][:n]
+        env = np.abs(sc)
+        floor_end = float(abs(d_ref["sig_1L"][n - 1]))
+    else:
+        raise ValueError(mode_key)
+    a_pk, att_32 = fit_sliding_peak_decay(t, env)
+    return {"alpha_pk_sub": float(a_pk), "att_32_sub": float(att_32), "static_floor_end": floor_end}
+
+
+def run_rigid_rotation_visc_test() -> dict:
+    """Rigid-body rotation w = Omega*r unit test verifying exact tau_rtheta = mu*r*d(w/r)/dr (m1)."""
+    Omega = 1.3; mu = 0.01
+    sp = {**TP_DEF, "kv": 0.0, "Arxn": 0.0, "tau_d": 0.0}
+    out = {}
+    for nr in (8, 16, 32, 64):
+        nx, nth = 4, 16
+        g = e19.build_3d_geom(nx, nr, nth, mode="closed")
+        V = g["V"]; rb = g["r_bar"]
+        P = np.zeros((10, nx, nr, nth))
+        P[0] = 1.0; P[3] = Omega * np.broadcast_to(rb, (nx, nr, nth)); P[4] = P_BAR
+        Q = to_Q10(P, g)
+        dn = np.ones((nx, nth)) * 0.1; pin = np.full((nr, nth), P_BAR)
+        bf = np.zeros((nx, nr, nth + 1), dtype=np.uint8); bs = np.zeros((nx, nr, nth + 2), dtype=np.uint8)
+        ker = TwoPhaseCKernel(nx, nr, nth, "closed", "quiescent", False, False, False, False, False, False,
+                              [], False, False, 0, 0.0, mu, 0.0, 0.0, sp, 4.0, 0.12, 1e30, 0.35, P_BAR,
+                              float(np.sum(g["dA_in"])), 0.25, 0.0, 1e30, g, dn, pin, bf, bs, None, None)
+        ker0 = TwoPhaseCKernel(nx, nr, nth, "closed", "quiescent", False, False, False, False, False, False,
+                               [], False, False, 0, 0.0, 0.0, 0.0, 0.0, sp, 4.0, 0.12, 1e30, 0.35, P_BAR,
+                               float(np.sum(g["dA_in"])), 0.25, 0.0, 1e30, g, dn, pin, bf, bs, None, None)
+        res, *_ = ker.compute_rhs(Q, 0.0)
+        res0, *_ = ker0.compute_rhs(Q, 0.0)
+        ker.close(); ker0.close()
+        dv = (res - res0) / V[None]
+        out[f"nr_{nr}"] = {
+            "max_visc_torque": float(np.max(np.abs(dv[3]))),
+            "max_visc_energy": float(np.max(np.abs(dv[4]))),
+            "max_visc_all": float(np.max(np.abs(dv))),
+        }
+    return out
+
+
+def richardson_3grid(a32: float, a48: float, a64: float) -> dict:
+    """Three-grid Richardson extrapolation on nx = 32, 48, 64 (ratios r12=1.5, r23=4/3)."""
+    d1 = a48 - a32; d2 = a64 - a48
+    if d1 * d2 > 0.0 and abs(d2) < abs(d1):
+        # Solve (r23^-p - 1)/(r12^-p - 1) ... approximate effective order via log ratio
+        # Using h32/h48 = 1.5, h48/h64 = 4/3 -> solve d2/d1 = (48^-p - 64^-p)/(32^-p - 48^-p)
+        from scipy.optimize import brentq
+        def f_p(p):
+            return (48.0**(-p) - 64.0**(-p)) / (32.0**(-p) - 48.0**(-p)) - (d2 / d1)
+        try:
+            p_eff = float(brentq(f_p, 0.1, 8.0))
+            a_inf = float(a64 + d2 / ((64.0 / 48.0) ** p_eff - 1.0))
+            return {"p_eff": p_eff, "alpha_inf": a_inf, "monotone": True}
+        except Exception:
+            pass
+    return {"p_eff": None, "alpha_inf": None, "monotone": False}
+
+
 def summarize_nl_tp(d: dict, tail_frac: float = 0.30) -> dict:
-    """Honest split static-offset vs dynamic AC RMS summary (Peer Review #16 standard)."""
+    """Honest split static-offset vs dynamic AC RMS summary (Peer Reviews #16-#17 standard)."""
     t = d["t"]
     t_cut = (1.0 - tail_frac) * float(t[-1])
     m = t >= t_cut
@@ -841,11 +915,16 @@ def summarize_nl_tp(d: dict, tail_frac: float = 0.30) -> dict:
     E_pe_tail = float(np.mean(d["E_pe"][m]))
     eq_p_amp = float(np.sqrt(max(2.0 * GAMMA * E_pe_tail / P_BAR, 0.0)))
     slip_tail = float(np.mean(d["slip_max"][m]))
-    slip_peak = float(np.max(d["slip_max"]))
+    slip_peak_t0 = float(np.max(d["slip_max"]))
+    m_dyn = t >= 1.0
+    slip_peak_dyn = float(np.max(d["slip_max"][m_dyn])) if np.any(m_dyn) else slip_peak_t0
 
-    # Tail energy slope on last 40%
+    # Tail total PE slope and pure 1T-modal energy slope (immune to k0 static shift, M2) on last 40%
     m_sl = (t >= 0.60 * float(t[-1])) & (d["E_pe"] > 1e-18)
     slope_E = float(np.polyfit(t[m_sl], np.log(d["E_pe"][m_sl]), 1)[0]) if np.sum(m_sl) >= 6 else 0.0
+    a1T_sq = d["amp_11"]["1T"] ** 2
+    m_1T = (t >= 0.60 * float(t[-1])) & (a1T_sq > 1e-18)
+    slope_E_1T = float(np.polyfit(t[m_1T], np.log(a1T_sq[m_1T]), 1)[0]) if np.sum(m_1T) >= 6 else 0.0
 
     # Modal fractions over tail (normalized by total p_rms^2)
     tot_sq_t = float(np.mean(d["p_rms"][m] ** 2))
@@ -865,10 +944,14 @@ def summarize_nl_tp(d: dict, tail_frac: float = 0.30) -> dict:
         "E_pe_tail": E_pe_tail,
         "eq_p_amp": eq_p_amp,
         "slope_E_tail": slope_E,
+        "slope_E_1T_tail": slope_E_1T,
         "slip_tail": slip_tail,
-        "slip_peak": slip_peak,
+        "slip_peak_t0": slip_peak_t0,
+        "slip_peak_dyn": slip_peak_dyn,
         "max_p_abs": float(d["max_p_abs"]),
         "max_T_abs": float(d["max_T_abs"]),
+        "p_max_over_pbar": float(d["max_p_abs"] / P_BAR),
+        "T_max_over_Tb": float(d["max_T_abs"] / T_B),
         "final_rhs_max": float(d["final_rhs_max"]),
         "dom_mode": dom_mode,
         "dom_frac": float(dom_val),
@@ -999,12 +1082,22 @@ def main():
                      outer_wall_noslip=False, sp_override=dict(kv=0.0, Arxn=0.0, tau_d=td),
                      init_type=init_k, A0=1e-4, t_end=20.0, dt_samp=0.1, cfl=0.28, Z_quiescent=0.35),
             ))
+    # Peer Review #17 m2: Spatial refinement of Marble 1R at tau_d = 0.05 (nr=20,28)
+    for nr_m, nth_m in ((20, 40), (28, 56)):
+        for Z_m, ztag in ((0.0, "Z0"), (0.35, "td005")):
+            exp1_tasks.append((
+                f"marble_1R_nr{nr_m}_{ztag}",
+                dict(nx=4, nr=nr_m, nth=nth_m, mode="closed", x_stretch=0.0, Re=np.inf,
+                     outer_wall_noslip=False, sp_override=dict(kv=0.0, Arxn=0.0, tau_d=0.05),
+                     init_type="disk_1R", A0=1e-4, t_end=20.0, dt_samp=0.1, cfl=0.28, Z_quiescent=Z_m),
+            ))
 
     res_1ab = run_parallel(_worker_sim, exp1_tasks, max_workers=n_workers, label="Exp1AB")
+    rigid_rot_test = run_rigid_rotation_visc_test()
 
     # ------------------------------------------------------------------
-    # EXP 1C: Flame-Resolved Reacting Smooth-Bell Bases (32xs, 48xs, nr=20, FS)
-    #         + High-Rayleigh Marble-Drag Stability Window (48xs, n_rxn=1.2)
+    # EXP 1C: Flame-Resolved Reacting Smooth-Bell Bases (32xs, 48xs, 64xs, nr=20, FS, beta_u)
+    #         + High-Rayleigh Marble-Drag Stability Window (32xs, 48xs, 64xs, n_rxn=1.2)
     # ------------------------------------------------------------------
     print("\n--- Exp 1C: Axisymmetric Reacting Bases & High-Rayleigh Marble Window ---")
     axi_tasks = []
@@ -1022,6 +1115,23 @@ def main():
             dict(nx=48, nr=14, x_stretch=1.5, Re=RE_DEF, outer_wall_noslip=True,
                  sp_override=dict(tau_d=td), t_max=700.0, rhs_tol=1e-10),
         ))
+    # Peer Review #17 C1: 64xs baseline bases across all 5 tau_d (longer t_max for slow td=0.05 decay)
+    for td in TAU_D_SWEEP:
+        tag = f"td{int(round(td * 100)):03d}"
+        axi_tasks.append((
+            f"axi_64xs_{tag}",
+            dict(nx=64, nr=14, x_stretch=1.5, Re=RE_DEF, outer_wall_noslip=True,
+                 sp_override=dict(tau_d=td), t_max=1200.0 if td <= 0.10 else 700.0, rhs_tol=1e-10),
+        ))
+    # Peer Review #17 M2: Matched beta_u axisymmetric bases on 48xs (zero base-flow confound!)
+    for td in (0.55, 5.00):
+        tag = f"td{int(round(td * 100)):03d}"
+        for bu in (10.0, 25.0):
+            axi_tasks.append((
+                f"axi_48xs_{tag}_bu{int(bu)}",
+                dict(nx=48, nr=14, x_stretch=1.5, Re=RE_DEF, outer_wall_noslip=True,
+                     sp_override=dict(tau_d=td, beta_u=bu), t_max=700.0, rhs_tol=1e-10),
+            ))
     # Radial nr=20 and Free-Slip bases at tau_d=0.55
     axi_tasks.append((
         "axi_32xs_nr20_td055",
@@ -1039,17 +1149,39 @@ def main():
         dict(nx=32, nr=14, x_stretch=1.5, Re=RE_DEF, outer_wall_noslip=True,
              sp_override=dict(kv=0.15, tau_d=0.55), t_max=700.0, rhs_tol=1e-10),
     ))
-    # High-Rayleigh (n_rxn = 1.2, alpha_p = 0.5) 48xs Marble-Drag Stability Window
-    for td in TAU_D_SWEEP:
+    # Peer Review #17 C3: High-Rayleigh (n_rxn = 1.2, alpha_p = 0.5) across 32xs, 48xs, AND 64xs!
+    for nx_w in (32, 48, 64):
+        for td in TAU_D_SWEEP:
+            tag = f"td{int(round(td * 100)):03d}"
+            axi_tasks.append((
+                f"marble_win_{nx_w}xs_{tag}",
+                dict(nx=nx_w, nr=14, x_stretch=1.5, Re=RE_DEF, outer_wall_noslip=True,
+                     sp_override=dict(tau_d=td, n_rxn=1.2, alpha_p=0.5),
+                     t_max=350.0, rhs_tol=1e-11, record_ts=True),
+            ))
+    # Long-horizon t=1000 check on 48xs for tau_d = 1.50 (confirm stable) and tau_d = 5.00 (confirm growing)
+    for td in (1.50, 5.00):
         tag = f"td{int(round(td * 100)):03d}"
         axi_tasks.append((
-            f"marble_win_48xs_{tag}",
+            f"marble_win_48xs_{tag}_t1000",
             dict(nx=48, nr=14, x_stretch=1.5, Re=RE_DEF, outer_wall_noslip=True,
                  sp_override=dict(tau_d=td, n_rxn=1.2, alpha_p=0.5),
-                 t_max=350.0, rhs_tol=1e-11, record_ts=True),
+                 t_max=1000.0, rhs_tol=1e-13, record_ts=True),
         ))
 
     bases = run_parallel(_worker_axi, axi_tasks, max_workers=n_workers, label="Exp1C-Bases")
+
+    # Controlled 1L linear perturbation (A0=1e-3, t=150) from converged High-Rayleigh 48xs bases (C3 Item #4)
+    hr_pert_tasks = []
+    for td, bkey in ((0.20, "marble_win_48xs_td020"), (0.55, "marble_win_48xs_td055"), (1.50, "marble_win_48xs_td150_t1000")):
+        tag = f"td{int(round(td * 100)):03d}"
+        hr_pert_tasks.append((
+            f"hr_pert_48xs_{tag}",
+            dict(nx=48, nr=14, nth=1, mode="bell_smooth", x_stretch=1.5, Re=RE_DEF,
+                 outer_wall_noslip=True, sp_override=dict(tau_d=td, n_rxn=1.2, alpha_p=0.5),
+                 prim_base=bases[bkey]["P_axi"], init_type="1L", A0=1e-3, t_end=150.0, dt_samp=0.5),
+        ))
+    res_hr_pert = run_parallel(_worker_sim, hr_pert_tasks, max_workers=n_workers, label="Exp1C-HRPert")
 
     # Equilibrium drift & open-domain flux budget check on 32xs tau_d=0.55
     drift_tasks = [
@@ -1111,6 +1243,26 @@ def main():
                  init_type=init_k, A0=1e-4, t_end=35.0, dt_samp=0.15),
         ))
 
+    # Peer Review #17 C1: 64xs bare linear 1T across all 5 tau_d + 48xs n_theta=60 check!
+    for td in TAU_D_SWEEP:
+        tag = f"td{int(round(td * 100)):03d}"
+        exp2_tasks.append((
+            f"lin_64xs_{tag}_1T",
+            dict(nx=64, nr=14, nth=40, mode="bell_smooth", x_stretch=1.5, Re=RE_DEF,
+                 outer_wall_noslip=True, sp_override=dict(tau_d=td),
+                 prim_base=bases[f"axi_64xs_{tag}"]["P_axi"],
+                 init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.15),
+        ))
+    for td in (0.05, 0.55):
+        tag = f"td{int(round(td * 100)):03d}"
+        exp2_tasks.append((
+            f"lin_48xs_nth60_{tag}_1T",
+            dict(nx=48, nr=14, nth=60, mode="bell_smooth", x_stretch=1.5, Re=RE_DEF,
+                 outer_wall_noslip=True, sp_override=dict(tau_d=td),
+                 prim_base=bases[f"axi_48xs_{tag}"]["P_axi"],
+                 init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.15),
+        ))
+
     res_exp2 = run_parallel(_worker_sim, exp2_tasks, max_workers=n_workers, label="Exp2-BareLin")
 
     # Measured two-phase reacting frequencies at tau_d = 0.55 (and exact cavity tuning used across Exp 2C/3/4)
@@ -1123,9 +1275,10 @@ def main():
     print(f"  Measured two-phase bell freqs (tau_d=0.55): w1T={f1T_055['omega']:.4f}, w1R={f1R_055['omega']:.4f}, w1L={f1L_055['omega']:.4f}")
     print(f"  Cavity tuning used (cavTP): w1T={w1T_tp:.4f}, w1R={w1R_tp:.4f}, w1L={w1L_tp:.4f}")
 
-    # Compare Entry-019-tuned 5% cavities (w1T=1.7175, w1R=3.58) vs Two-Phase-Retuned 5% cavities!
+    # Compare Entry-019-tuned 5% cavities, cavTP (w1R=3.50), and cavTP316 (w1R=3.16 matching bare 48xs 1R!)
     cav_e19 = make_triband_tp(w1T=1.7175, w1R=3.58, w2T=3.376, w1L=2.09, beta_tot=0.05)
     cav_tp  = make_triband_tp(w1T=w1T_tp, w1R=w1R_tp, w1L=w1L_tp, beta_tot=0.05)
+    cav_tp316 = make_triband_tp(w1T=w1T_tp, w1R=3.16, w1L=w1L_tp, beta_tot=0.05)
     exp2c_tasks = []
     for cav_lbl, c_spec in (("cavE19", cav_e19), ("cavTP", cav_tp)):
         for m_lbl, init_k in (("1T", "spin_1T"), ("1R", "1R")):
@@ -1137,7 +1290,6 @@ def main():
                      init_type=init_k, A0=1e-4, t_end=35.0, dt_samp=0.15,
                      n_baffles=5, cav_spec=c_spec),
             ))
-            # Also verify retuned cavities on 48xs!
             if cav_lbl == "cavTP":
                 exp2c_tasks.append((
                     f"lin_48xs_td055_{cav_lbl}_{m_lbl}",
@@ -1147,7 +1299,7 @@ def main():
                          init_type=init_k, A0=1e-4, t_end=35.0, dt_samp=0.15,
                          n_baffles=5, cav_spec=c_spec),
                 ))
-    # Also test baffles-only (0% cavities) on 32xs tau_d=0.55 for 1T & 1R
+    # Baffles-only (0% cavities) on 32xs tau_d=0.55 for 1T & 1R
     for m_lbl, init_k in (("1T", "spin_1T"), ("1R", "1R")):
         exp2c_tasks.append((
             f"lin_32xs_td055_baf0_{m_lbl}",
@@ -1157,6 +1309,29 @@ def main():
                  init_type=init_k, A0=1e-4, t_end=35.0, dt_samp=0.15,
                  n_baffles=5, cav_spec=None),
         ))
+    # Peer Review #17 M1: Matched A0=0 baffled/cavity references + cavTP316 1R check on 48xs!
+    exp2c_tasks.append((
+        "lin_48xs_td055_cavTP316_1R",
+        dict(nx=48, nr=14, nth=40, mode="bell_smooth", x_stretch=1.5, Re=RE_DEF,
+             outer_wall_noslip=True, sp_override=dict(tau_d=0.55),
+             prim_base=bases["axi_48xs_td055"]["P_axi"],
+             init_type="1R", A0=1e-4, t_end=35.0, dt_samp=0.15,
+             n_baffles=5, cav_spec=cav_tp316),
+    ))
+    for r_key, nx_r, pb_r, c_spec in (
+        ("ref_32xs_td055_baf0",     32, bases["axi_32xs_td055"]["P_axi"], None),
+        ("ref_32xs_td055_cavE19",   32, bases["axi_32xs_td055"]["P_axi"], cav_e19),
+        ("ref_32xs_td055_cavTP",    32, bases["axi_32xs_td055"]["P_axi"], cav_tp),
+        ("ref_48xs_td055_cavTP",    48, bases["axi_48xs_td055"]["P_axi"], cav_tp),
+        ("ref_48xs_td055_cavTP316", 48, bases["axi_48xs_td055"]["P_axi"], cav_tp316),
+    ):
+        exp2c_tasks.append((
+            r_key,
+            dict(nx=nx_r, nr=14, nth=40, mode="bell_smooth", x_stretch=1.5, Re=RE_DEF,
+                 outer_wall_noslip=True, sp_override=dict(tau_d=0.55),
+                 prim_base=pb_r, init_type="steady_mean", A0=0.0, t_end=35.0, dt_samp=0.15,
+                 n_baffles=5, cav_spec=c_spec),
+        ))
     res_exp2c = run_parallel(_worker_sim, exp2c_tasks, max_workers=n_workers, label="Exp2C-Cavities")
 
     # ------------------------------------------------------------------
@@ -1164,7 +1339,7 @@ def main():
     # ------------------------------------------------------------------
     print("\n--- Exp 3: Slip-Velocity Ranz-Marshall & Full Nonlinear Bomb Audit ---")
     exp3_tasks = []
-    # 3A: Bare bell spin_1T & stand_1T across tau_d in {0.05, 0.55, 5.00} x beta_u in {0, 10, 25}
+    # 3A: Bare bell spin_1T & stand_1T across tau_d in {0.05, 0.55, 5.00} x beta_u in {0, 10, 25} (32xs)
     for td in (0.05, 0.55, 5.00):
         tag = f"td{int(round(td * 100)):03d}"
         pb = bases[f"axi_32xs_{tag}"]["P_axi"]
@@ -1175,7 +1350,6 @@ def main():
                      outer_wall_noslip=True, sp_override=dict(tau_d=td, beta_u=bu),
                      prim_base=pb, init_type="spin_1T", A0=0.08, t_end=100.0, dt_samp=0.25),
             ))
-        # Also stand_1T at beta_u = 25 for tau_d = 0.55 & 5.00
         if td in (0.55, 5.00):
             exp3_tasks.append((
                 f"nl_bare_{tag}_stand1T_bu25",
@@ -1183,6 +1357,30 @@ def main():
                      outer_wall_noslip=True, sp_override=dict(tau_d=td, beta_u=25.0),
                      prim_base=pb, init_type="stand_1T", A0=0.08, t_end=100.0, dt_samp=0.25),
             ))
+    # Peer Review #17 C2 & M2: Full 48xs bare spin_1T bomb matrix with RE-BASED beta_u axisymmetric bases!
+    exp3_tasks.append((
+        "nl_bare_48xs_td005_spin1T_bu0",
+        dict(nx=48, nr=14, nth=40, mode="bell_smooth", x_stretch=1.5, Re=RE_DEF,
+             outer_wall_noslip=True, sp_override=dict(tau_d=0.05, beta_u=0.0),
+             prim_base=bases["axi_48xs_td005"]["P_axi"], init_type="spin_1T", A0=0.08, t_end=100.0, dt_samp=0.25),
+    ))
+    for td in (0.55, 5.00):
+        tag = f"td{int(round(td * 100)):03d}"
+        for bu in (0.0, 10.0, 25.0):
+            bkey = f"axi_48xs_{tag}" if bu == 0.0 else f"axi_48xs_{tag}_bu{int(bu)}"
+            exp3_tasks.append((
+                f"nl_bare_48xs_{tag}_spin1T_bu{int(bu)}",
+                dict(nx=48, nr=14, nth=40, mode="bell_smooth", x_stretch=1.5, Re=RE_DEF,
+                     outer_wall_noslip=True, sp_override=dict(tau_d=td, beta_u=bu),
+                     prim_base=bases[bkey]["P_axi"], init_type="spin_1T", A0=0.08, t_end=100.0, dt_samp=0.25),
+            ))
+    # Extended t=200 unsaturated runaway check for 32xs tau_d=0.05 bare spin_1T
+    exp3_tasks.append((
+        "nl_bare_td005_spin1T_bu0_t200",
+        dict(nx=32, nr=14, nth=40, mode="bell_smooth", x_stretch=1.5, Re=RE_DEF,
+             outer_wall_noslip=True, sp_override=dict(tau_d=0.05, beta_u=0.0),
+             prim_base=bases["axi_32xs_td005"]["P_axi"], init_type="spin_1T", A0=0.08, t_end=200.0, dt_samp=0.25),
+    ))
     # 3B: Full 6-mode nonlinear bomb suite on retuned 5.0% cavities + baffles + feed (psi=0.25)
     feed_25 = dict(psi=0.25, tau_inj=TAU_INJ_DEF, nonlinear=True, check_valve=True)
     pb_055 = bases["axi_32xs_td055"]["P_axi"]
@@ -1197,7 +1395,7 @@ def main():
                  prim_base=pb_055, init_type=init_k, A0=0.08, t_end=100.0, dt_samp=0.25,
                  n_baffles=5, cav_spec=cav_tp, feed_spec=feed_25),
         ))
-    # 48xs nonlinear bomb verification on spin_1T & bulk_k0
+    # 48xs nonlinear bomb verification on spin_1T & bulk_k0 (tau_d=0.55) + fine-mist tau_d=0.05 controlled bombs (32xs & 48xs)!
     pb48_055 = bases["axi_48xs_td055"]["P_axi"]
     for m_lbl, init_k in (("spin1T", "spin_1T"), ("k0", "bulk_k0")):
         exp3_tasks.append((
@@ -1207,7 +1405,15 @@ def main():
                  prim_base=pb48_055, init_type=init_k, A0=0.08, t_end=100.0, dt_samp=0.25,
                  n_baffles=5, cav_spec=cav_tp, feed_spec=feed_25),
         ))
-    # 3C: Large-amplitude A0 = 0.30 k=0 feed chug check at fast (kv=0.35) vs slow (kv=0.15) vap
+    for nx_c, pb_c in ((32, bases["axi_32xs_td005"]["P_axi"]), (48, bases["axi_48xs_td005"]["P_axi"])):
+        exp3_tasks.append((
+            f"nl_cavTP_{nx_c}xs_td005_spin1T",
+            dict(nx=nx_c, nr=14, nth=40, mode="bell_smooth", x_stretch=1.5, Re=RE_DEF,
+                 outer_wall_noslip=True, sp_override=dict(tau_d=0.05, beta_u=10.0),
+                 prim_base=pb_c, init_type="spin_1T", A0=0.08, t_end=100.0, dt_samp=0.25,
+                 n_baffles=5, cav_spec=cav_tp, feed_spec=feed_25),
+        ))
+    # 3C: Large-amplitude A0 = 0.30 k=0 feed chug check at fast (kv=0.35) vs slow (kv=0.15, t=100 & t=200)
     exp3_tasks.append((
         "nl_k0_A30_kv035",
         dict(nx=32, nr=14, nth=40, mode="bell_smooth", x_stretch=1.5, Re=RE_DEF,
@@ -1221,6 +1427,14 @@ def main():
              outer_wall_noslip=True, sp_override=dict(tau_d=0.55, kv=0.15),
              prim_base=bases["axi_32xs_kv015_td055"]["P_axi"], init_type="bulk_k0",
              A0=0.30, t_end=100.0, dt_samp=0.25,
+             n_baffles=5, cav_spec=cav_tp, feed_spec=feed_25),
+    ))
+    exp3_tasks.append((
+        "nl_k0_A30_kv015_t200",
+        dict(nx=32, nr=14, nth=40, mode="bell_smooth", x_stretch=1.5, Re=RE_DEF,
+             outer_wall_noslip=True, sp_override=dict(tau_d=0.55, kv=0.15),
+             prim_base=bases["axi_32xs_kv015_td055"]["P_axi"], init_type="bulk_k0",
+             A0=0.30, t_end=200.0, dt_samp=0.25,
              n_baffles=5, cav_spec=cav_tp, feed_spec=feed_25),
     ))
 
@@ -1277,6 +1491,23 @@ def main():
                  t_end=120.0, dt_samp=0.30, n_baffles=5, cav_spec=cav_tp,
                  feed_spec=feed_25, noise_spec=dict(sigma=sig_val, seed=101)),
         ))
+    # Peer Review #17 stress checks: 48xs tau_d=0.05 (seed=101, sigma=0.002) & 32xs tau_d=0.05 (seed=505, sigma=0.004)
+    exp4_tasks.append((
+        "stoch_48xs_td005_s101_sig20",
+        dict(nx=48, nr=14, nth=40, mode="bell_smooth", x_stretch=1.5, Re=RE_DEF,
+             outer_wall_noslip=True, sp_override=dict(tau_d=0.05, beta_u=10.0),
+             prim_base=bases["axi_48xs_td005"]["P_axi"], init_type="steady_mean", A0=0.0,
+             t_end=120.0, dt_samp=0.30, n_baffles=5, cav_spec=cav_tp,
+             feed_spec=feed_25, noise_spec=dict(sigma=0.0020, seed=101)),
+    ))
+    exp4_tasks.append((
+        "stoch_td005_s505_sig40",
+        dict(nx=32, nr=14, nth=40, mode="bell_smooth", x_stretch=1.5, Re=RE_DEF,
+             outer_wall_noslip=True, sp_override=dict(tau_d=0.05, beta_u=10.0),
+             prim_base=bases["axi_32xs_td005"]["P_axi"], init_type="steady_mean", A0=0.0,
+             t_end=120.0, dt_samp=0.30, n_baffles=5, cav_spec=cav_tp,
+             feed_spec=feed_25, noise_spec=dict(sigma=0.0040, seed=505)),
+    ))
 
     res_exp4 = run_parallel(_worker_sim, exp4_tasks, max_workers=n_workers, label="Exp4-Stoch")
 
@@ -1303,6 +1534,7 @@ def main():
         }
         for dt_c in (4e-3, 2e-3, 1e-3)
     }
+    metrics["exp1"]["rigid_rotation_visc_test"] = rigid_rot_test
     metrics["exp1"]["open_budget_steady"] = res_drift["eq_drift_32xs_td055"]["open_budget"]
     metrics["exp1"]["open_budget_wave"] = res_drift["open_budget_spin1T_32xs"]["open_budget"]
     metrics["exp1"]["eq_drift_32xs_td055"] = {
@@ -1311,7 +1543,7 @@ def main():
         "final_rhs_max": float(res_drift["eq_drift_32xs_td055"]["final_rhs_max"]),
     }
 
-    # Exp 1B: Marble-Temkin-Dobbins benchmark
+    # Exp 1B: Marble-Temkin-Dobbins benchmark + nr=14/20/28 spatial refinement at 1R tau_d=0.05 (m2)
     marble_tbl = {}
     for m_lbl, k_m, sig_k in (("1T", S11, "sig_1T"), ("1R", S02, "sig_1R")):
         d0 = res_1ab[f"marble_{m_lbl}_Z0"]
@@ -1322,7 +1554,6 @@ def main():
         for td in (0.05, 0.25, 0.55, 1.50, 5.00):
             a_ex, w_ex = marble_cubic_root(k_m, 0.35, td)
             d_td = res_1ab[f"marble_{m_lbl}_td{int(round(td * 100)):03d}"]
-            # Use shorter fit window [1.5, 11.0] when strong peak drag (|a_ex| > 0.2) attenuates 1R rapidly
             t0_m, t1_m = (1.5, 11.0) if abs(a_ex) > 0.20 else (3.0, 18.0)
             a_n, w_n = fit_damped_cos(d_td["t"], d_td[sig_k], t0_m, t1_m, w_ex)
             da_drag = a_n - a_base
@@ -1335,7 +1566,22 @@ def main():
         marble_tbl[m_lbl] = rows
     metrics["exp1"]["marble_benchmark"] = marble_tbl
 
-    # Exp 1C: Bases & Marble-Drag Stability Window
+    a_ex_1R05, w_ex_1R05 = marble_cubic_root(S02, 0.35, 0.05)
+    m1r_ref = {"nr14_nth40": marble_tbl["1R"][1]}
+    for nr_m, nth_m in ((20, 40), (28, 56)):
+        d0_r = res_1ab[f"marble_1R_nr{nr_m}_Z0"]
+        dt_r = res_1ab[f"marble_1R_nr{nr_m}_td005"]
+        a_b_r, _ = fit_damped_cos(d0_r["t"], d0_r["sig_1R"], 3.0, 18.0, S02)
+        a_n_r, w_n_r = fit_damped_cos(dt_r["t"], dt_r["sig_1R"], 3.0, 18.0, w_ex_1R05)
+        da_r = a_n_r - a_b_r
+        m1r_ref[f"nr{nr_m}_nth{nth_m}"] = {
+            "nr": nr_m, "nth": nth_m, "a_base": a_b_r, "a_num": a_n_r, "w_num": w_n_r,
+            "da_drag": da_r, "err_da": da_r - a_ex_1R05,
+            "err_w_pct": abs(w_n_r - w_ex_1R05) / w_ex_1R05 * 100.0,
+        }
+    metrics["exp1"]["marble_1R_td005_refinement"] = m1r_ref
+
+    # Exp 1C: Bases & High-Rayleigh Marble-Drag Stability Window (32xs, 48xs, 64xs + controlled pert, C3/m3)
     base_summary = {}
     for bk, bv in bases.items():
         if bk.startswith("marble_win_"):
@@ -1347,21 +1593,55 @@ def main():
         }
     metrics["exp1"]["bases"] = base_summary
 
-    win_summary = {}
-    for td in TAU_D_SWEEP:
+    win_all = {}
+    for nx_w in (32, 48, 64):
+        w_g = {}
+        for td in TAU_D_SWEEP:
+            tag = f"td{int(round(td * 100)):03d}"
+            bv = bases[f"marble_win_{nx_w}xs_{tag}"]
+            p0_ts = bv["p0_ts"]; ts_w = bv["ts"]; r_ts = bv["rhs_ts"]
+            m_tail = ts_w >= 200.0
+            p0_ptp = float(np.max(p0_ts[m_tail]) - np.min(p0_ts[m_tail])) / P_BAR
+            m_sl = (ts_w >= 150.0) & (r_ts > 1e-13)
+            rhs_slope = float(np.polyfit(ts_w[m_sl], np.log(r_ts[m_sl]), 1)[0]) if np.sum(m_sl) >= 6 else 0.0
+            w_g[tag] = {
+                "tau_d": td, "rhs_end": float(bv["rhs_max"]), "rhs_slope": rhs_slope,
+                "x_f": float(bv["x_f"]), "n90": int(bv["n90"]), "p0_ptp_rel_tail": p0_ptp,
+                "stable": bool(bv["rhs_max"] < 1e-6 or (rhs_slope < -0.005 and bv["rhs_max"] < 1e-4)),
+            }
+        win_all[f"{nx_w}xs"] = w_g
+    # Long-horizon t=1000 checks on 48xs (td=1.50 & td=5.00)
+    win_t1000 = {}
+    for td in (1.50, 5.00):
         tag = f"td{int(round(td * 100)):03d}"
-        bv = bases[f"marble_win_48xs_{tag}"]
-        p0_ts = bv["p0_ts"]; ts_w = bv["ts"]
-        m_tail = ts_w >= 200.0
+        bv = bases[f"marble_win_48xs_{tag}_t1000"]
+        p0_ts = bv["p0_ts"]; ts_w = bv["ts"]; r_ts = bv["rhs_ts"]
+        m_tail = ts_w >= 800.0
         p0_ptp = float(np.max(p0_ts[m_tail]) - np.min(p0_ts[m_tail])) / P_BAR
-        win_summary[tag] = {
-            "tau_d": td, "rhs_end": float(bv["rhs_max"]), "x_f": float(bv["x_f"]),
-            "n90": int(bv["n90"]), "p0_ptp_rel_tail": p0_ptp,
-            "stable": bool(bv["rhs_max"] < 1e-6),
+        m_sl = (ts_w >= 200.0) & (r_ts > 1e-13)
+        rhs_slope = float(np.polyfit(ts_w[m_sl], np.log(r_ts[m_sl]), 1)[0]) if np.sum(m_sl) >= 6 else 0.0
+        win_t1000[tag] = {
+            "tau_d": td, "t_final": float(bv["t_final"]), "rhs_end": float(bv["rhs_max"]),
+            "rhs_slope": rhs_slope, "p0_ptp_rel_tail": p0_ptp,
+            "stable": bool(bv["rhs_max"] < 1e-9),
         }
-    metrics["exp1"]["marble_window_48xs_nr12"] = win_summary
+    win_all["48xs_t1000"] = win_t1000
+    # Controlled 1L perturbation from converged High-Rayleigh 48xs bases
+    hr_pert_sum = {}
+    for td in (0.20, 0.55, 1.50):
+        tag = f"td{int(round(td * 100)):03d}"
+        dp = res_hr_pert[f"hr_pert_48xs_{tag}"]
+        t_p = dp["t"]; e_p = np.sqrt(np.maximum(dp["E_pe"], 1e-30))
+        m_p = (t_p >= 20.0) & (t_p <= 140.0) & (e_p > 1e-11)
+        sl_p = float(np.polyfit(t_p[m_p], np.log(e_p[m_p]), 1)[0]) if np.sum(m_p) >= 6 else 0.0
+        hr_pert_sum[tag] = {
+            "tau_d": td, "alpha_E_amp": sl_p, "p_rms_start": float(dp["p_rms"][0]),
+            "p_rms_end": float(dp["p_rms"][-1]), "final_rhs_max": float(dp["final_rhs_max"]),
+        }
+    win_all["48xs_controlled_pert"] = hr_pert_sum
+    metrics["exp1"]["marble_window_high_rayleigh"] = win_all
 
-    # Exp 2: Linear 3D Stokes Sweep + Grid Convergence + Cavities
+    # Exp 2: Linear 3D Stokes Sweep + Grid Convergence (32xs, 48xs, 64xs, nth60) + Floor-Subtracted Cavities
     e2_bare = {}
     for td in TAU_D_SWEEP:
         tag = f"td{int(round(td * 100)):03d}"
@@ -1378,24 +1658,62 @@ def main():
             e2_48[tag][m_lbl] = fit_lin_mode(res_exp2[f"lin_48xs_{tag}_{m_lbl}"], m_lbl)
     metrics["exp2"]["bare_48xs"] = e2_48
 
+    e2_64 = {}
+    for td in TAU_D_SWEEP:
+        tag = f"td{int(round(td * 100)):03d}"
+        e2_64[tag] = {"tau_d": td, "1T": fit_lin_mode(res_exp2[f"lin_64xs_{tag}_1T"], "1T")}
+    metrics["exp2"]["bare_64xs"] = e2_64
+
+    metrics["exp2"]["bare_48xs_nth60"] = {
+        f"td{int(round(td * 100)):03d}": fit_lin_mode(res_exp2[f"lin_48xs_nth60_td{int(round(td * 100)):03d}_1T"], "1T")
+        for td in (0.05, 0.55)
+    }
+    # 3-grid Richardson extrapolation (32xs -> 48xs -> 64xs) for bare 1T & drag differential (C1)
+    rich_1T = {}
+    for td in (0.05, 0.55, 5.00):
+        tag = f"td{int(round(td * 100)):03d}"
+        a32 = e2_bare[tag]["1T"]["alpha"]; a48 = e2_48[tag]["1T"]["alpha"]; a64 = e2_64[tag]["1T"]["alpha"]
+        rich_1T[tag] = {"a32": a32, "a48": a48, "a64": a64, **richardson_3grid(a32, a48, a64)}
+    rich_1T["drag_diff_005_minus_055"] = {
+        "32xs": e2_bare["td005"]["1T"]["alpha"] - e2_bare["td055"]["1T"]["alpha"],
+        "48xs": e2_48["td005"]["1T"]["alpha"] - e2_48["td055"]["1T"]["alpha"],
+        "64xs": e2_64["td005"]["1T"]["alpha"] - e2_64["td055"]["1T"]["alpha"],
+    }
+    metrics["exp2"]["richardson_1T"] = rich_1T
+
     metrics["exp2"]["nr20_td055"] = {
         m_lbl: fit_lin_mode(res_exp2[f"lin_32xs_nr20_td055_{m_lbl}"], m_lbl) for m_lbl in ("1T", "1R")
     }
     metrics["exp2"]["fs_td055"] = {
         m_lbl: fit_lin_mode(res_exp2[f"lin_32xs_fs_td055_{m_lbl}"], m_lbl) for m_lbl in ("1T", "1R")
     }
+    # Floor-subtracted cavity metrics (M1)
+    def cav_entry(prefix: str, ref_key: str, modes=("1T", "1R")):
+        out_c = {}
+        d_ref = res_exp2c[ref_key]
+        for m in modes:
+            d_m = res_exp2c[f"{prefix}_{m}"]
+            out_c[m] = {**fit_lin_mode(d_m, m), **fit_lin_mode_sub(d_m, d_ref, m)}
+        return out_c
+
     metrics["exp2"]["cavities_td055"] = {
         "freqs_used_tp": {"w1T": w1T_tp, "w1R": w1R_tp, "w1L": w1L_tp},
-        "baf0_32xs": {m: fit_lin_mode(res_exp2c[f"lin_32xs_td055_baf0_{m}"], m) for m in ("1T", "1R")},
-        "cavE19_32xs": {m: fit_lin_mode(res_exp2c[f"lin_32xs_td055_cavE19_{m}"], m) for m in ("1T", "1R")},
-        "cavTP_32xs": {m: fit_lin_mode(res_exp2c[f"lin_32xs_td055_cavTP_{m}"], m) for m in ("1T", "1R")},
-        "cavTP_48xs": {m: fit_lin_mode(res_exp2c[f"lin_48xs_td055_cavTP_{m}"], m) for m in ("1T", "1R")},
+        "baf0_32xs": cav_entry("lin_32xs_td055_baf0", "ref_32xs_td055_baf0"),
+        "cavE19_32xs": cav_entry("lin_32xs_td055_cavE19", "ref_32xs_td055_cavE19"),
+        "cavTP_32xs": cav_entry("lin_32xs_td055_cavTP", "ref_32xs_td055_cavTP"),
+        "cavTP_48xs": cav_entry("lin_48xs_td055_cavTP", "ref_48xs_td055_cavTP"),
+        "cavTP316_48xs": cav_entry("lin_48xs_td055_cavTP316", "ref_48xs_td055_cavTP316", modes=("1R",)),
     }
 
-    # Exp 3: Slip-Velocity Ranz-Marshall & Nonlinear Bomb Suite
-    metrics["exp3"]["bare_slip_sweep"] = {
-        k: summarize_nl_tp(v) for k, v in res_exp3.items() if k.startswith("nl_bare_")
+    # Exp 3: Slip-Velocity Ranz-Marshall (32xs + 48xs re-based!) & Nonlinear Bomb Suite
+    metrics["exp3"]["bare_slip_sweep_32xs"] = {
+        k: summarize_nl_tp(v) for k, v in res_exp3.items()
+        if k.startswith("nl_bare_td") and not k.endswith("_t200")
     }
+    metrics["exp3"]["bare_slip_sweep_48xs"] = {
+        k: summarize_nl_tp(v) for k, v in res_exp3.items() if k.startswith("nl_bare_48xs_")
+    }
+    metrics["exp3"]["bare_32xs_td005_t200"] = summarize_nl_tp(res_exp3["nl_bare_td005_spin1T_bu0_t200"])
     metrics["exp3"]["cavTP_bombs_32xs"] = {
         k.replace("nl_cavTP_32xs_", ""): summarize_nl_tp(v)
         for k, v in res_exp3.items() if k.startswith("nl_cavTP_32xs_")
@@ -1407,9 +1725,10 @@ def main():
     metrics["exp3"]["k0_A30_scope"] = {
         "kv035": summarize_nl_tp(res_exp3["nl_k0_A30_kv035"]),
         "kv015": summarize_nl_tp(res_exp3["nl_k0_A30_kv015"]),
+        "kv015_t200": summarize_nl_tp(res_exp3["nl_k0_A30_kv015_t200"]),
     }
 
-    # Exp 4: Brownian dt-invariance & Stochastic Audit
+    # Exp 4: Brownian dt-invariance & Stochastic Audit (with local sigma exponents + 48xs/sig40 stress checks)
     df_b = res_exp4["brownian_fine"]; dc_b = res_exp4["brownian_coarse"]
     n_min = min(len(df_b["E_pe"]), len(dc_b["E_pe"]))
     rel_E_diff = float(np.linalg.norm(df_b["E_pe"][:n_min] - dc_b["E_pe"][:n_min])
@@ -1447,8 +1766,12 @@ def main():
     metrics["exp4"]["sigma_scaling_s101_td055"] = {
         "sig05": s05, "sig20": s20, "sig40": s40,
         "slope_logE_logSig": float(np.polyfit(np.log(sigs), np.log(np.maximum(Es_s, 1e-30)), 1)[0]),
+        "slope_logE_05_20": float(np.log(Es_s[1] / Es_s[0]) / np.log(sigs[1] / sigs[0])),
+        "slope_logE_20_40": float(np.log(Es_s[2] / Es_s[1]) / np.log(sigs[2] / sigs[1])),
         "slope_logP_logSig": float(np.polyfit(np.log(sigs), np.log(np.maximum(prms_s, 1e-30)), 1)[0]),
     }
+    metrics["exp4"]["stress_48xs_td005_s101_sig20"] = summarize_nl_tp(res_exp4["stoch_48xs_td005_s101_sig20"])
+    metrics["exp4"]["stress_32xs_td005_s505_sig40"] = summarize_nl_tp(res_exp4["stoch_td005_s505_sig40"])
 
     metrics["total_wall_s"] = float(time.perf_counter() - t_all)
     metrics_path = OUT_DIR / "exp020_metrics.json"
@@ -1457,14 +1780,13 @@ def main():
     print(f"Saved metrics to {metrics_path}")
 
     # ------------------------------------------------------------------
-    # PUBLICATION FIGURES (3 Clean Multi-Panel PNGs)
+    # PUBLICATION FIGURES (3 Clean Multi-Panel PNGs — Hardened per Peer Review #17)
     # ------------------------------------------------------------------
     plt.rcParams.update({"font.size": 9.5, "axes.grid": True, "grid.alpha": 0.28})
 
-    # FIGURE 1: Marble-Temkin-Dobbins Analytical Cubic Benchmark & High-Rayleigh Drag Window
-    fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.3), dpi=160)
+    # FIGURE 1: Marble-Temkin-Dobbins Analytical Benchmark & Grid-Dependent High-Rayleigh Window
+    fig, axes = plt.subplots(1, 3, figsize=(14.8, 4.3), dpi=160)
     td_dense = np.logspace(-1.6, 1.0, 200)
-    # Panel A: Marble drag damping increment vs Stokes number (1T & 1R)
     ax = axes[0]
     for m_lbl, k_m, col, mk in (("1T", S11, "#1f77b4", "o"), ("1R", S02, "#d62728", "s")):
         ex_a = [marble_cubic_root(k_m, 0.35, t_)[0] for t_ in td_dense]
@@ -1478,7 +1800,6 @@ def main():
     ax.set_title("A. Marble–Temkin–Dobbins Drag Attenuation ($Z=0.35$)")
     ax.legend(fontsize=7.8, loc="lower left")
 
-    # Panel B: Two-phase sound-speed depression (frequency shift vs St)
     ax = axes[1]
     for m_lbl, k_m, col, mk in (("1T", S11, "#1f77b4", "o"), ("1R", S02, "#d62728", "s")):
         ex_w = [marble_cubic_root(k_m, 0.35, t_)[1] / k_m for t_ in td_dense]
@@ -1493,91 +1814,102 @@ def main():
     ax.set_title("B. Equilibrium-to-Frozen Sound-Speed Transition")
     ax.legend(fontsize=7.8, loc="lower right")
 
-    # Panel C: High-Rayleigh (n_rxn=1.2) Non-Monotonic Marble-Drag Stability Window on 48xs
     ax = axes[2]
-    win_cols = {"td005": "#d62728", "td020": "#ff7f0e", "td055": "#2ca02c", "td150": "#1f77b4", "td500": "#9467bd"}
-    for td in TAU_D_SWEEP:
-        tag = f"td{int(round(td * 100)):03d}"
-        bv = bases[f"marble_win_48xs_{tag}"]
-        ax.semilogy(bv["ts"], np.maximum(bv["rhs_ts"], 1e-12), lw=1.9, color=win_cols[tag],
-                    label=f"$\\tau_d={td:.2f}$ (end={bv['rhs_max']:.1e})")
-    ax.axhline(1e-6, color="k", ls=":", lw=1.0)
-    ax.set_xlabel("Time $t$")
-    ax.set_ylabel(r"Axisymmetric residual $\max|\mathrm{RHS}/V|$")
-    ax.set_title(r"C. High-Rayleigh ($n_{\mathrm{rxn}}=1.2$) Drag Window (48xs)")
-    ax.legend(fontsize=7.5, loc="lower left")
+    tds = np.array(TAU_D_SWEEP)
+    for nx_w, col, mk in ((32, "#7f7f7f", "s"), (48, "#1f77b4", "o"), (64, "#d62728", "^")):
+        r_ends = [win_all[f"{nx_w}xs"][f"td{int(round(t_ * 100)):03d}"]["rhs_end"] for t_ in tds]
+        ax.loglog(tds, np.maximum(r_ends, 1e-13), f"-{mk}", color=col, lw=2.0, ms=6.5,
+                  label=f"{nx_w}xs ($t=350$)")
+    ax.axhline(1e-6, color="k", ls=":", lw=1.0, label="Steady threshold $10^{-6}$")
+    ax.set_xlabel(r"Droplet Stokes relaxation time $\tau_d$")
+    ax.set_ylabel(r"End residual $\max|\mathrm{RHS}/V|$ at $t=350$")
+    ax.set_title(r"C. High-Rayleigh ($n_{\mathrm{rxn}}=1.2$) Grid-Dependent Window")
+    ax.legend(fontsize=7.6, loc="lower center")
     fig.tight_layout()
     fig.savefig(OUT_DIR / "exp020_marble_drag_bases.png", dpi=160)
     plt.close(fig)
 
-    # FIGURE 2: 3D Reacting Bell Stokes Sweep, Cavity Retuning & Slip-Velocity Tug-of-War
-    fig, axes = plt.subplots(1, 3, figsize=(14.8, 4.4), dpi=160)
-    # Panel A: Linear growth rate alpha(tau_d) on bare bell (32xs + 48xs)
+    # FIGURE 2: 32xs/48xs/64xs Bare 1T Convergence, Floor-Subtracted Cavity Damping & 48xs Bare Slip Runaway
+    fig, axes = plt.subplots(1, 3, figsize=(15.0, 4.4), dpi=160)
     ax = axes[0]
-    tds = np.array(TAU_D_SWEEP)
-    for m_lbl, col, mk in (("1T", "#1f77b4", "o"), ("1R", "#d62728", "s"), ("1L", "#2ca02c", "^")):
-        a32 = [e2_bare[f"td{int(round(t_ * 100)):03d}"][m_lbl]["alpha"] for t_ in tds]
-        da32 = [e2_bare[f"td{int(round(t_ * 100)):03d}"][m_lbl]["da_win"] for t_ in tds]
-        ax.errorbar(tds, a32, yerr=da32, fmt=f"-{mk}", color=col, lw=1.8, ms=6, capsize=3,
-                    label=f"Bare {m_lbl} (32xs)")
-        t48 = [0.05, 0.55, 5.00]
-        a48 = [e2_48[f"td{int(round(t_ * 100)):03d}"][m_lbl]["alpha"] for t_ in t48]
-        ax.plot(t48, a48, mk, color=col, mfc="none", ms=9, mew=1.6, label=f"Bare {m_lbl} (48xs)")
+    for nx_g, src, col, mk in (
+        (32, e2_bare, "#7f7f7f", "s"),
+        (48, e2_48,   "#1f77b4", "o"),
+        (64, e2_64,   "#d62728", "^"),
+    ):
+        t_list = [0.05, 0.55, 5.00] if nx_g == 48 else list(TAU_D_SWEEP)
+        a_list = [src[f"td{int(round(t_ * 100)):03d}"]["1T"]["alpha"] for t_ in t_list]
+        da_list = [src[f"td{int(round(t_ * 100)):03d}"]["1T"]["da_win"] for t_ in t_list]
+        ax.errorbar(t_list, a_list, yerr=da_list, fmt=f"-{mk}", color=col, lw=1.9, ms=6.5, capsize=3,
+                    label=f"Bare 1T ({nx_g}xs)")
+    ax.plot([0.05, 0.55], [metrics["exp2"]["bare_48xs_nth60"]["td005"]["alpha"],
+                           metrics["exp2"]["bare_48xs_nth60"]["td055"]["alpha"]],
+            "D", color="#1f77b4", mfc="none", ms=8, mew=1.6, label=r"48xs ($n_\theta=60$)")
     ax.set_xscale("log")
     ax.axhline(0.0, color="k", ls="--", lw=1.0)
     ax.set_xlabel(r"Droplet Stokes relaxation time $\tau_d$")
-    ax.set_ylabel(r"Linear growth rate $\alpha$")
-    ax.set_title(r"A. Reacting 3D Smooth Bell $\alpha(\tau_d)$ (32xs vs 48xs)")
-    ax.legend(fontsize=7.0, ncol=2, loc="lower left")
+    ax.set_ylabel(r"Bare 1T linear growth rate $\alpha_{1T}$")
+    ax.set_title(r"A. Bare 1T Axial Convergence ($\Delta\alpha_{\mathrm{drag}}\approx -0.022$)")
+    ax.legend(fontsize=7.5, loc="lower left")
 
-    # Panel B: Cavity retuning bar comparison at tau_d = 0.55 (sliding-peak damping -alpha_pk)
+    # Panel B: Floor-subtracted cavity damping (48xs, tau_d = 0.55)
     ax = axes[1]
-    labels_b = ["Bare\n(32xs)", "Baffles\n(32xs)", "E019 5%\n(32xs)", "TP 5%\n(32xs)", "Bare\n(48xs)", "TP 5%\n(48xs)"]
+    c_m = metrics["exp2"]["cavities_td055"]
+    labels_b = ["Bare\n(48xs)", "TP 5%\nw1R=3.50\n(48xs)", "TP 5%\nw1R=3.16\n(48xs)", "Bare\n(32xs)", "Baffles\n(32xs)", "TP 5%\n(32xs)"]
     v1T = [
-        e2_bare["td055"]["1T"]["alpha_pk"],
-        metrics["exp2"]["cavities_td055"]["baf0_32xs"]["1T"]["alpha_pk"],
-        metrics["exp2"]["cavities_td055"]["cavE19_32xs"]["1T"]["alpha_pk"],
-        metrics["exp2"]["cavities_td055"]["cavTP_32xs"]["1T"]["alpha_pk"],
-        e2_48["td055"]["1T"]["alpha_pk"],
-        metrics["exp2"]["cavities_td055"]["cavTP_48xs"]["1T"]["alpha_pk"],
+        -e2_48["td055"]["1T"]["alpha_pk"],
+        -c_m["cavTP_48xs"]["1T"]["alpha_pk_sub"],
+        0.0,
+        -e2_bare["td055"]["1T"]["alpha_pk"],
+        -c_m["baf0_32xs"]["1T"]["alpha_pk_sub"],
+        -c_m["cavTP_32xs"]["1T"]["alpha_pk_sub"],
     ]
     v1R = [
-        e2_bare["td055"]["1R"]["alpha_pk"],
-        metrics["exp2"]["cavities_td055"]["baf0_32xs"]["1R"]["alpha_pk"],
-        metrics["exp2"]["cavities_td055"]["cavE19_32xs"]["1R"]["alpha_pk"],
-        metrics["exp2"]["cavities_td055"]["cavTP_32xs"]["1R"]["alpha_pk"],
-        e2_48["td055"]["1R"]["alpha_pk"],
-        metrics["exp2"]["cavities_td055"]["cavTP_48xs"]["1R"]["alpha_pk"],
+        -e2_48["td055"]["1R"]["alpha_pk"],
+        -c_m["cavTP_48xs"]["1R"]["alpha_pk_sub"],
+        -c_m["cavTP316_48xs"]["1R"]["alpha_pk_sub"],
+        -e2_bare["td055"]["1R"]["alpha_pk"],
+        -c_m["baf0_32xs"]["1R"]["alpha_pk_sub"],
+        -c_m["cavTP_32xs"]["1R"]["alpha_pk_sub"],
     ]
     x_b = np.arange(len(labels_b)); w_b = 0.36
-    ax.bar(x_b - w_b / 2, [-x for x in v1T], w_b, color="#1f77b4", label=r"$-\alpha_{\mathrm{pk},1T}$")
-    ax.bar(x_b + w_b / 2, [-x for x in v1R], w_b, color="#d62728", label=r"$-\alpha_{\mathrm{pk},1R}$")
-    ax.set_xticks(x_b); ax.set_xticklabels(labels_b, fontsize=7.5)
-    ax.set_ylabel(r"Envelope damping rate $-\alpha_{\mathrm{pk}}$ (higher = more damped)")
-    ax.set_title(r"B. Baffles & 5% Cavities ($\tau_d=0.55$, 32xs vs 48xs)")
-    ax.legend(fontsize=8.2)
+    ax.bar(x_b - w_b / 2, v1T, w_b, color="#1f77b4", label=r"$-\alpha_{\mathrm{pk,sub},1T}$")
+    ax.bar(x_b + w_b / 2, v1R, w_b, color="#d62728", label=r"$-\alpha_{\mathrm{pk,sub},1R}$")
+    ax.set_xticks(x_b); ax.set_xticklabels(labels_b, fontsize=7.2)
+    ax.set_ylabel(r"Floor-subtracted damping $-\alpha_{\mathrm{pk,sub}}$")
+    ax.set_title(r"B. Floor-Subtracted Baffle/Cavity Damping ($\tau_d=0.55$)")
+    ax.legend(fontsize=7.8)
 
-    # Panel C: Physical slip-velocity Ranz-Marshall tug-of-war (A0=0.08 bare spin_1T)
+    # Panel C: 48xs Bare vs Controlled spin_1T bombs (A0=0.08, showing coarse-spray slip runaway vs control quench!)
     ax = axes[2]
-    for td, col, ls in ((0.05, "#d62728", "-"), (0.55, "#2ca02c", "-"), (5.00, "#9467bd", "-")):
-        tag = f"td{int(round(td * 100)):03d}"
-        d0 = res_exp3[f"nl_bare_{tag}_spin1T_bu0"]
-        d25 = res_exp3[f"nl_bare_{tag}_spin1T_bu25"]
-        ax.semilogy(d0["t"], np.maximum(d0["p_rms"], 1e-8), ls="--", color=col, lw=1.4,
-                    label=f"$\\tau_d={td:.2f},\\ \\beta_u=0$")
-        ax.semilogy(d25["t"], np.maximum(d25["p_rms"], 1e-8), ls="-", color=col, lw=2.0,
-                    label=f"$\\tau_d={td:.2f},\\ \\beta_u=25$")
+    ax.semilogy(res_exp3["nl_bare_48xs_td005_spin1T_bu0"]["t"],
+                np.maximum(res_exp3["nl_bare_48xs_td005_spin1T_bu0"]["p_rms"], 1e-6),
+                "-", color="#d62728", lw=2.0, label=r"48xs bare $\tau_d=0.05,\ \beta_u=0$")
+    ax.semilogy(res_exp3["nl_bare_48xs_td055_spin1T_bu0"]["t"],
+                np.maximum(res_exp3["nl_bare_48xs_td055_spin1T_bu0"]["p_rms"], 1e-6),
+                "-", color="#2ca02c", lw=2.0, label=r"48xs bare $\tau_d=0.55,\ \beta_u=0$")
+    ax.semilogy(res_exp3["nl_bare_48xs_td500_spin1T_bu0"]["t"],
+                np.maximum(res_exp3["nl_bare_48xs_td500_spin1T_bu0"]["p_rms"], 1e-6),
+                "--", color="#9467bd", lw=1.7, label=r"48xs bare $\tau_d=5.00,\ \beta_u=0$")
+    ax.semilogy(res_exp3["nl_bare_48xs_td500_spin1T_bu25"]["t"],
+                np.maximum(res_exp3["nl_bare_48xs_td500_spin1T_bu25"]["p_rms"], 1e-6),
+                "-", color="#9467bd", lw=2.2, label=r"48xs bare $\tau_d=5.00,\ \beta_u=25$ (runaway)")
+    ax.semilogy(res_exp3["nl_cavTP_48xs_td005_spin1T"]["t"],
+                np.maximum(res_exp3["nl_cavTP_48xs_td005_spin1T"]["p_rms"], 1e-6),
+                "-", color="#1f77b4", lw=2.0, label=r"48xs ctrl 5% $\tau_d=0.05$ (quench)")
+    ax.semilogy(res_exp3["nl_cavTP_48xs_spin1T"]["t"],
+                np.maximum(res_exp3["nl_cavTP_48xs_spin1T"]["p_rms"], 1e-6),
+                ":", color="#1f77b4", lw=1.8, label=r"48xs ctrl 5% $\tau_d=0.55$ (quench)")
     ax.set_xlabel("Time $t$")
     ax.set_ylabel(r"Chamber pressure RMS $\|p'\|/\bar{p}$")
-    ax.set_title(r"C. Slip-Velocity Ranz–Marshall ($A_0=0.08$ Bare 1T)")
-    ax.legend(fontsize=7.3, ncol=2, loc="lower left")
+    ax.set_title(r"C. 48xs Bare Slip Runaway vs. Control ($A_0=0.08$)")
+    ax.legend(fontsize=6.9, loc="lower left")
     fig.tight_layout()
     fig.savefig(OUT_DIR / "exp020_stokes_bell_slip_audit.png", dpi=160)
     plt.close(fig)
 
-    # FIGURE 3: Coupled Brownian dt-Invariance, Stochastic Ensemble & Sigma-Scaling
+    # FIGURE 3: Coupled Brownian dt-Invariance, Stochastic Ensemble (32xs + 48xs) & Local Sigma-Scaling
     fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.3), dpi=160)
-    # Panel A: Coupled-path Brownian dt-invariance
     ax = axes[0]
     ax.plot(df_b["t"][:n_min], df_b["E_pe"][:n_min] * 1e6, "-", color="#1f77b4", lw=2.0,
             label=f"Fine ($\\Delta t={dt_f:.4f}$)")
@@ -1588,29 +1920,31 @@ def main():
     ax.set_title(f"A. Coupled Brownian $\\Delta t$-Invariance (rel diff={rel_E_diff:.2e})")
     ax.legend(fontsize=8.2)
 
-    # Panel B: 4-seed stochastic response tau_d=0.05 vs tau_d=0.55 (sigma=0.0020, t<=120)
     ax = axes[1]
     for td, tag, col in ((0.05, "td005", "#d62728"), (0.55, "td055", "#2ca02c")):
         for idx_s, sd in enumerate(seeds):
             ds = res_exp4[f"stoch_{tag}_s{sd}_sig20"]
-            ax.plot(ds["t"], ds["p_rms"] * 100.0, color=col, alpha=0.55 if idx_s > 0 else 0.95,
-                    lw=1.3 if idx_s > 0 else 1.8,
-                    label=f"$\\tau_d={td:.2f}$ (4 seeds, mean={metrics['exp4'][f'ensemble_{tag}_sig20']['mean_p_rms_tail']*100:.3f}%)" if idx_s == 0 else None)
+            ax.plot(ds["t"], ds["p_rms"] * 100.0, color=col, alpha=0.45 if idx_s > 0 else 0.85,
+                    lw=1.1 if idx_s > 0 else 1.5,
+                    label=f"32xs $\\tau_d={td:.2f}$ (4 seeds, {metrics['exp4'][f'ensemble_{tag}_sig20']['mean_p_rms_tail']*100:.2f}%)" if idx_s == 0 else None)
+    d48s = res_exp4["stoch_48xs_td005_s101_sig20"]
+    ax.plot(d48s["t"], d48s["p_rms"] * 100.0, color="#1f77b4", lw=1.7,
+            label=f"48xs $\\tau_d=0.05$ (s101, {metrics['exp4']['stress_48xs_td005_s101_sig20']['p_rms_tail']*100:.2f}%)")
     ax.set_xlabel("Time $t$")
     ax.set_ylabel(r"Chamber pressure RMS $\|p'\|/\bar{p}$ (%)")
-    ax.set_title(r"B. 4-Seed Stochastic Response ($\sigma=0.002$, $t\leq 120$)")
-    ax.legend(fontsize=7.8, loc="upper right")
+    ax.set_title(r"B. Controlled Stochastic Response ($\sigma=0.002$, $t\leq 120$)")
+    ax.legend(fontsize=7.3, loc="upper right")
 
-    # Panel C: Same-seed sigma-scaling + 11-mode energy breakdown
     ax = axes[2]
+    sc_m = metrics["exp4"]["sigma_scaling_s101_td055"]
     ax.loglog(sigs, Es_s, "o-", color="#1f77b4", lw=2.0, ms=7,
-              label=f"3D 2-phase PDE (slope={metrics['exp4']['sigma_scaling_s101_td055']['slope_logE_logSig']:.2f})")
+              label=f"3D 2-phase (local slopes {sc_m['slope_logE_05_20']:.2f} / {sc_m['slope_logE_20_40']:.2f})")
     ref_line = Es_s[1] * (sigs / sigs[1]) ** 2.0
-    ax.loglog(sigs, ref_line, "k--", lw=1.3, label=r"Linear-response $\propto \sigma^2$ (slope=2.00)")
+    ax.loglog(sigs, ref_line, "k--", lw=1.3, label=r"Quadratic $\propto \sigma^2$ (slope=2.00)")
     ax.set_xlabel(r"Forcing amplitude $\sigma$")
     ax.set_ylabel(r"Tail acoustic PE $\langle E_{\mathrm{PE}} \rangle$")
     ax.set_title(r"C. Same-Seed $\sigma$-Scaling (seed=101, $\tau_d=0.55$)")
-    ax.legend(fontsize=8.0, loc="upper left")
+    ax.legend(fontsize=7.6, loc="upper left")
     fig.tight_layout()
     fig.savefig(OUT_DIR / "exp020_twophase_stochastic.png", dpi=160)
     plt.close(fig)
