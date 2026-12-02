@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Open-Notebook Science Log — marcelolx/math</title>
-  <meta name="description" content="Progress log from marcelolx/math: 24 verified numerical physics & engineering entries, 15 independent cross-model peer reviews, and 3 synthesis monographs." />
+  <meta name="description" content="Progress log from marcelolx/math: 25 verified numerical physics & engineering entries, 16 independent cross-model peer reviews, and 3 synthesis monographs." />
   <style>
     :root {
       --bg: #faf9f6;
@@ -221,6 +221,7 @@
     <div class="nav">
       <a class="brand" href="./">marcelolx / math</a>
       <div class="nav-links">
+        <a href="#milestone-12">Milestone 12</a>
         <a href="#milestone-11">Milestone 11</a>
         <a href="#milestone-10">Milestone 10</a>
         <a href="#milestone-9">Milestone 9</a>
@@ -241,17 +242,52 @@
 
   <main>
     <article>
-      <div class="meta">Progress Log &middot; Updated 2026-11-29 &middot; Open-Notebook Science</div>
-      <h1>24 Verified Entries, 15 Adversarial Peer Reviews, and What Broke Along the Way</h1>
+      <div class="meta">Progress Log &middot; Updated 2026-12-02 &middot; Open-Notebook Science</div>
+      <h1>25 Verified Entries, 16 Adversarial Peer Reviews, and What Broke Along the Way</h1>
       <p class="subtitle">
         An open, reproducible computational-physics notebook across rocket combustion, plasma nozzles, and renewable power grids—where every formula is cross-checked against PDEs, archived with independent audit receipts, and gated by automated repo checks.
       </p>
 
       <div class="stats">
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Research Tracks</span></div>
-        <div class="stat"><span class="stat-num">24</span><span class="stat-lbl">Verified Entries</span></div>
-        <div class="stat"><span class="stat-num">15</span><span class="stat-lbl">Peer Reviews</span></div>
+        <div class="stat"><span class="stat-num">25</span><span class="stat-lbl">Verified Entries</span></div>
+        <div class="stat"><span class="stat-num">16</span><span class="stat-lbl">Peer Reviews</span></div>
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Syntheses</span></div>
+      </div>
+
+      <h2 id="milestone-12">Milestone 12 Update: Conserved 3-Species 2-Step Gas-Phase Kinetics, Axial Flame-Resolution Audit, Fast vs. Slow Vaporization <em>k</em> = 0 Scope &amp; Linear Stochastic Floor (<code>019</code>)</h2>
+      <p>
+        <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/entries/019-3d-spray-arrhenius-bell.md">Entry <code>019</code></a> replaces the three phenomenological Crocco flame closures of Entries <code>014</code>&ndash;<code>018</code> (&kappa;<sub>nl</sub> = 4.5, &omega;<sub>hp</sub> = 0.50, and Erlang-4 feed delay &tau;<sub>f</sub> = 5.0) with a <strong>7-equation conservative single-fluid 3-species, 2-step finite-rate gas-phase kinetics solver (<em>L</em> &rarr; <em>V</em> &rarr; <em>P</em>)</strong> coupled into our stretched-grid 3D cylindrical Navier&ndash;Stokes transonic bell (with a zero-allocation C99 RHS/RK2 kernel verified to <code>1.9&ndash;4.4&times;10<sup>&minus;16</sup></code> relative wave-energy parity against pure NumPy, cutting wall time 3.0&ndash;4.5&times;). Defining &Escr;<sub>total</sub> = <em>E</em> + <em>Q<sub>c</sub></em>&rho;<sub><em>v</em></sub> + (<em>Q<sub>c</sub></em> &minus; <em>L<sub>v</sub></em>)&rho;<sub>&ell;</sub> cancels chemical sources identically, conserving total mass and &Escr;<sub>total</sub> to <code>6.05&times;10<sup>&minus;15</sup></code> / <code>7.68&times;10<sup>&minus;15</sup></code> in closed wavy no-slip bells and matching open-domain boundary flux budgets to <strong><code>5.33&times;10<sup>&minus;17</sup></code> (mass) and <code>1.55&times;10<sup>&minus;18</sup></code> (&Escr;<sub>total</sub>)</strong> with strict species positivity (<code>3.87&times;10<sup>&minus;57</sup> &gt; 0</code>) and zero-drift equilibrium (<code>2.17&times;10<sup>&minus;22</sup></code> at <em>t</em> = 40).
+      </p>
+      <p>
+        Independent read-only <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-16-rocket-019.md"><strong>Peer Review #16</strong></a> (Claude Opus 5.5, 60+ fresh 3D runs, 11 bases, and 1D spectra) caught a textbook axial flame-resolution trap and sharpened every physical boundary. On uniform <em>n<sub>x</sub></em> = 32, 62.5% of total heat release sits in a single axial cell, creating spurious bare-bell linear instability (<em>1T</em> = +0.0087, <em>1R</em> = +0.0096), a 10.53% spinning state, and an <strong>unsaturated standing runaway</strong> (99.54 &plusmn; 58%, max|<em>p</em>&prime;|/<em>p&#772;</em> = 299%, <em>p</em><sub>max</sub> = 4.16<em>p&#772;</em>, <em>T</em><sub>max</sub> = 1.11<em>T<sub>b</sub></em>, slope +0.0222&mdash;retracted as neither a limit cycle nor a detonation). Polishing axisymmetric bases with adaptive CFL converges <em>n<sub>x</sub></em> = 64 to <code>9.74&times;10<sup>&minus;10</sup></code> and axially stretched grids (<code>32xs</code>: 8 cells; <code>48xs</code>: 11 cells, peak cell 11.6%) expose a <strong>2D conical Bunsen flame</strong> whose root locks stably in the adiabatic no-slip wall boundary layer at <strong><em>x</em><sub>wall</sub> &approx; 0.120&ndash;0.131</strong> (shifting volume centroid <em>x<sub>f</sub></em> ~50% upstream vs. free-slip across all grids). Once axially resolved (<em>n<sub>x</sub></em> = 48 and <code>32xs</code>), bare <em>1R</em> converges to strongly damped (<strong>&minus;0.071 to &minus;0.078</strong>), bare <em>1T</em> sits near marginal neutrality ([&minus;0.009, +0.003], still ~0.05&ndash;0.07 less damped than free-slip), and <strong>both bare nonlinear bombs decay monotonically</strong> (&minus;0.0106 at <em>n<sub>x</sub></em> = 48; &minus;0.0052 at <code>32xs</code>). Thermal <em>1T</em> retuning (1.7175 &rarr; 1.69) holds across <em>n<sub>r</sub></em> = 20 (+27.0%) and <em>n</em><sub>&theta;</sub> = 60 (+23.7%), and retuned 5% cavities quench <em>n<sub>x</sub></em> = 48 cleanly to <code>0.000%</code> (&minus;0.0904).
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-kinetics-conical-flame-axial.png" alt="Conical flame axial convergence from nx=32 to 48xs, base-derived two-stage transfer function, and axial grid study of bare and controlled 1T/1R linear rates" />
+        <figcaption>
+          <strong>Entry <code>019</code> (Exp 1 &amp; 3A, hardened per Peer Review #16):</strong> Conical flame axial convergence showing the fixed no-slip wall anchor (<em>x</em><sub>wall</sub> &approx; 0.126) while the core shifts 0.24 &rarr; 0.50 (left), base-derived complete-burnout transfer filter (&omega;<sub><em>v</em></sub> = 0.47, &omega;<sub><em>r</em></sub> = 0.68, &alpha;<sub>vap</sub> = 1.10, &alpha;<sub>rxn</sub> = 3.78; middle), and axial grid study exposing the <em>n<sub>x</sub></em> = 32 bare <em>1T</em>/<em>1R</em> sign flip alongside controlled retuning (right).
+        </figcaption>
+      </figure>
+      <p>
+        For <strong>fast vaporization (<em>k<sub>v</sub></em> = 0.55, <em>A</em><sub>0</sub> &le; 0.30)</strong>, replacing &kappa;<sub>nl</sub> = 4.5 with reactant-limited kinetics eliminates Entry <code>018</code>&rsquo;s subcritical <em>k</em> = 0 bell chugging across all &psi; &isin; [0.06, 0.35] (dynamic AC RMS = 0.000%). Slowing vaporization to <strong><em>k<sub>v</sub></em> = 0.15</strong> shrinks linear <em>k</em> = 0 damping 4&ndash;9&times; (&minus;0.10 &rarr; &minus;0.011&hellip;&minus;0.025) and turns a giant <em>A</em><sub>0</sub> = 0.30 pulse into a <strong>long-lived slowly decaying chugging transient</strong> (3.1% AC at <em>t</em> = 100 &rarr; 0.58% at <em>t</em> = 220, slope &minus;0.0143; 0.014% at &psi; = 0.06)&mdash;not a sustained fold. Final-state localization also proved that the 0.6&ndash;1.6% static pressure offset sits at the <strong>mid-chamber axisymmetric flame front (<em>x</em> = 0.28&ndash;0.34)</strong>, not the faceplate, and grows/flips sign under refinement (+1.02% &rarr; &minus;1.35% &rarr; &minus;1.37%, quasi-steady <code>rhs ~ 2&times;10<sup>&minus;7</sup></code>: an unresolved discrete van Leer front-locking multiplicity). In a marginal baffles-only bell (0% cavities), azimuthal cross-flow stripping (&beta;<sub><em>u</em></sub> = 20, <em>A</em><sub>0</sub> = 0.06) nearly halves late <em>1T</em> decay (&minus;0.0428 &rarr; &minus;0.0238, 4.6&times; larger <em>1T</em> AC) without triggering a cycle.
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-kinetics-k0-scope-rm.png" alt="Fast vs slow vaporization k=0 trajectories to t=220, axial-resolved bare decay vs nx=32 runaway, and marginal-cavity cross-flow stripping" />
+        <figcaption>
+          <strong>Entry <code>019</code> (Exp 2 &amp; 3B&ndash;D, hardened per Peer Review #16):</strong> Fast (<em>k<sub>v</sub></em> = 0.55) vs. slow (<em>k<sub>v</sub></em> = 0.15, <em>t</em> = 220) <em>k</em> = 0 scope showing slow decay rather than a fold (left), resolved <em>n<sub>x</sub></em> = 48 and <code>32xs</code> bare bombs decaying monotonically vs. the <em>n<sub>x</sub></em> = 32 runaway (middle), and marginal-cavity cross-flow stripping weakening baffles-only <em>1T</em> decay without triggering (right).
+        </figcaption>
+      </figure>
+      <p>
+        Finally, broadband 3D stochastic forcing passes exact coupled-path Brownian &Delta;<em>t</em>-invariance (ratio <strong>0.999992</strong>, pathwise <em>L</em><sup>2</sup> = 1.04&times;10<sup>&minus;4</sup>), explicitly quantifies a <strong>1.64&times; geometric forcing-power boost</strong> into <em>1T1L</em>/<em>1L</em> from upstream no-slip flame anchoring, and extends modal projections to 11 modes (lifting listed <em>PE</em><sub>ch</sub> coverage from 46% &rarr; <strong>77.1%</strong> no-slip and 21% &rarr; <strong>43.8%</strong> free-slip). An unconfounded same-seed &sigma;-sweep (&sigma; = 0.0005, 0.0020, 0.0040 at &beta;<sub><em>u</em></sub> = 0 vs. 10, extended to <em>t</em> = 200) proves the response sits cleanly on a <strong>near-linear forced-response floor</strong> (<code>AC/&sigma; = 461&ndash;488</code>, &beta;<sub><em>u</em></sub> = 10 inert) with <strong>zero escape and zero <em>k</em> = 0 flip</strong> (<em>k</em> = 0 share fluctuates within 8.4&ndash;23.0% across 20-unit windows, far below Entry <code>018</code>&rsquo;s 70.8% cubic-flame flip).
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-kinetics-stochastic-scaling.png" alt="4-seed stochastic ensemble and t=200 high-sigma check, unconfounded same-seed linear AC/sigma scaling, and extended 11-mode completeness with 1.64x geometric forcing bias" />
+        <figcaption>
+          <strong>Entry <code>019</code> (Exp 4, hardened per Peer Review #16):</strong> 4-seed stochastic ensemble plus <em>t</em> = 200 high-&sigma; trajectory confirming zero delayed escape (left), unconfounded same-seed linear scaling <code>AC/&sigma; &approx; 482</code> with &beta;<sub><em>u</em></sub> = 10 inert (middle), and extended 11-mode energy completeness alongside the 1.64&times; geometric wall-anchoring forcing bias (right).
+        </figcaption>
+      </figure>
+      <div class="callout">
+        <strong>Archived Audit Receipt &amp; Explicit Scope:</strong> Full verbatim audit archived at <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-16-rocket-019.md">Peer Review #16 (<code>019</code>, commit <code>79303fb</code>)</a> and synthesized in <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/SYNTHESIS.md">Law #22 &amp; Dead End #21</a>. Explicitly modeled as single-fluid 3-species gas-phase kinetics (ideal-gas EOS with 8 tuned rate constants; true dilute two-phase spray EOS + Euler&ndash;Euler droplet slip deferred to <code>020</code>).
       </div>
 
       <h2 id="milestone-11">Milestone 11 Update: Stretched-Grid Outer-Wall Stokes Layers, Cubic-Flame <em>k</em> = 0 Fold (&psi;<sub>fold</sub> &gt; 0.35), Radial Quench &amp; Stochastic Outer-Wall Flip (<code>018</code>)</h2>
@@ -669,7 +705,7 @@ uv run python plasma-nozzles/sim/exp001_mhd_kelvin_helmholtz.py
 uv run python grid-stability/sim/exp001_gfm_placement_and_saturation.py</code></pre>
 
       <p>
-        Next up: replacing the phenomenological cubic Crocco flame (&kappa;<sub>nl</sub> = 4.5, &omega;<sub>hp</sub> = 0.50) with physically grounded two-phase spray-vaporization / Arrhenius heat-release dynamics to test whether subcritical <em>k</em> = 0 chugging and <em>1T1L</em> triggering survive without ad-hoc cubic parameters, alongside higher-Re outer-wall scaling and multi-seed stochastic ensembles (<code>rocket-combustion/019</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
+        Next up: upgrading from Entry <code>019</code>&rsquo;s single-fluid ideal-gas 3-species kinetics to a <strong>true dilute two-phase spray EOS</strong> (<em>p</em> = &rho;(1 &minus; <em>Y</em><sub>&ell;</sub>)<em>RT</em>, capturing near-faceplate mixture sound-speed depression) coupled with <strong>finite-Stokes-number Euler&ndash;Euler droplet velocity slip</strong> (<strong>u</strong><sub>&ell;</sub> &ne; <strong>u</strong><sub><em>g</em></sub>) and acoustic droplet-drag damping on flame-resolved axially stretched grids (<code>rocket-combustion/020</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
       </p>
 
       <footer>
