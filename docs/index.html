@@ -221,6 +221,7 @@
     <div class="nav">
       <a class="brand" href="./">marcelolx / math</a>
       <div class="nav-links">
+        <a href="#milestone-13">Milestone 13</a>
         <a href="#milestone-12">Milestone 12</a>
         <a href="#milestone-11">Milestone 11</a>
         <a href="#milestone-10">Milestone 10</a>
@@ -243,16 +244,48 @@
   <main>
     <article>
       <div class="meta">Progress Log &middot; Updated 2026-12-02 &middot; Open-Notebook Science</div>
-      <h1>25 Verified Entries, 16 Adversarial Peer Reviews, and What Broke Along the Way</h1>
+      <h1>26 Verified Entries, 17 Adversarial Peer Reviews, and What Broke Along the Way</h1>
       <p class="subtitle">
         An open, reproducible computational-physics notebook across rocket combustion, plasma nozzles, and renewable power grids—where every formula is cross-checked against PDEs, archived with independent audit receipts, and gated by automated repo checks.
       </p>
 
       <div class="stats">
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Research Tracks</span></div>
-        <div class="stat"><span class="stat-num">25</span><span class="stat-lbl">Verified Entries</span></div>
-        <div class="stat"><span class="stat-num">16</span><span class="stat-lbl">Peer Reviews</span></div>
+        <div class="stat"><span class="stat-num">26</span><span class="stat-lbl">Verified Entries</span></div>
+        <div class="stat"><span class="stat-num">17</span><span class="stat-lbl">Peer Reviews</span></div>
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Syntheses</span></div>
+      </div>
+
+      <h2 id="milestone-13">Milestone 13 Update: True Dilute Two-Phase Euler&ndash;Euler Spray EOS, Finite-Stokes Drag, Slip-Velocity Runaway &amp; Controlled Quench (<code>020</code>)</h2>
+      <p>
+        <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/entries/020-3d-two-phase-euler-euler.md">Entry <code>020</code></a> upgrades our 3D stretched-grid smooth-bell combustor from Entry <code>019</code>&rsquo;s single-fluid ideal-gas 3-species surrogate to a <strong>10-equation true dilute two-phase Euler&ndash;Euler continuum solver</strong> (6 gas variables with true gas-only EOS <em>p</em> = &rho;<sub><em>g</em></sub><em>RT</em><sub><em>g</em></sub> so dispersed liquid exerts zero partial pressure, plus 4 pressureless dispersed-liquid mass &amp; momentum equations with separate velocity <strong>u</strong><sub>&ell;</sub> &ne; <strong>u</strong><sub><em>g</em></sub>, exact action-reaction Stokes drag <strong>F</strong><sub><em>d</em></sub> = (&rho;<sub>&ell;</sub>/&tau;<sub><em>d</em></sub>)(<strong>u</strong><sub>&ell;</sub> &minus; <strong>u</strong><sub><em>g</em></sub>), and physical slip-velocity Ranz&ndash;Marshall vaporization Sh<sub>eff</sub>(|<strong>u</strong><sub><em>g</em></sub> &minus; <strong>u</strong><sub>&ell;</sub>|)). Written as a zero-allocation C99 kernel (<code>c_twophase_3d_kernel.c</code>, zero <code>-Wall -Wextra</code> warnings), it was verified to <strong><code>&le; 4.3&times;10<sup>&minus;15</sup></code></strong> against an independent pure-NumPy RHS re-implementation across 3 geometries, achieves exact rigid-body rotation axis shear (&tau;<sub><em>r</em>&theta;</sub> = &mu;<em>r</em>&thinsp;&part;<sub><em>r</em></sub>(<em>w</em>/<em>r</em>): <code>1.6&times;10<sup>&minus;16</sup></code>&ndash;<code>2.4&times;10<sup>&minus;14</sup></code> across <em>n<sub>r</sub></em> = 8..64), exact closed/open mass conservation (<code>0</code> / <code>3.17&times;10<sup>&minus;15</sup></code>) and <em>O</em>(&Delta;<em>t</em><sup>2</sup>) uniform interphase-source energy conservation (with pressureless Rusanov spatial liquid-KE dissipation explicitly documented at <code>3.1&times;10<sup>&minus;5</sup></code> closed / <code>5.7&times;10<sup>&minus;6</sup>/t</code> open), and matches exact <strong>Marble (1970) / Temkin&ndash;Dobbins (1966)</strong> analytical cubic dispersion curves for <em>1T</em> and <em>1R</em> to <strong>0.00%&ndash;0.36%</strong> in frequency and 0.00002&ndash;0.0102 in &Delta;&alpha;<sub>drag</sub> (spatial refinement 0.0102 &rarr; 0.0048 &rarr; 0.0025 across <em>n<sub>r</sub></em> = 14/20/28).
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-twophase-marble-window.png" alt="Marble-Temkin-Dobbins analytical cubic benchmark for 1T and 1R drag attenuation and sound-speed depression, plus grid-dependent High-Rayleigh drag window across 32xs, 48xs, and 64xs" />
+        <figcaption>
+          <strong>Entry <code>020</code> (Exp 1, hardened per Peer Review #17):</strong> Exact Marble&ndash;Temkin&ndash;Dobbins analytical cubic benchmark for <em>1T</em> and <em>1R</em> droplet-drag damping (left) and equilibrium-to-frozen sound-speed transition (middle), alongside the grid-dependent High-Rayleigh (<em>n</em><sub>rxn</sub> = 1.2) longitudinal window across <code>32xs</code>, <code>48xs</code>, and <code>64xs</code> (right).
+        </figcaption>
+      </figure>
+      <p>
+        Independent read-only <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-17-rocket-020.md"><strong>Peer Review #17</strong></a> (Claude Opus 5.5, pure-NumPy RHS check + 37 fresh runs including <code>64xs</code> and <code>48xs</code> bombs) disproved bare-chamber stabilization claims made on <code>32xs</code>/<code>48xs</code> and uncovered a genuine physical coarse-spray slip runaway. Across <code>32xs &rarr; 48xs &rarr; 64xs</code> (with azimuthal convergence confirmed at <em>n</em><sub>&theta;</sub> = 60), finite-Stokes Marble drag <strong>robustly lowers bare <em>1T</em> growth by &Delta;&alpha; &approx; &minus;0.022</strong> between &tau;<sub><em>d</em></sub> = 0.05 and &tau;<sub><em>d</em></sub> = 0.55 (+0.0308 &rarr; +0.0220 &rarr; +0.0218) and lifts eigenfrequencies monotonically (&omega;<sub><em>1T</em></sub>: 1.675 &rarr; 1.727; &omega;<sub><em>1R</em></sub>: 3.019 &rarr; 3.275), <strong>but does NOT stabilize the bare chamber</strong> (<code>64xs</code> bare <em>1T</em> at &tau;<sub><em>d</em></sub> = 0.55 reaches +0.0007, Richardson &alpha;<sub>&infin;</sub> &approx; +0.016). Repeating the <em>A</em><sub>0</sub> = 0.08 bare <code>spin_1T</code> bomb matrix on <code>48xs</code> with matched re-based &beta;<sub><em>u</em></sub> equilibria proves that &tau;<sub><em>d</em></sub> = 0.55, &beta;<sub><em>u</em></sub> = 0 stays near-neutral (3.62%), &tau;<sub><em>d</em></sub> = 5.00, &beta;<sub><em>u</em></sub> = 0 erupts (8.12%), and <strong>physical slip-velocity Ranz&ndash;Marshall (&beta;<sub><em>u</em></sub> = 10, 25) triggers violent runaways</strong> at both &tau;<sub><em>d</em></sub> = 0.55 (7.93% &rarr; 20.57%, <em>p</em><sub>max</sub> = 2.72<em>p&#772;</em>) and coarse ballistic &tau;<sub><em>d</em></sub> = 5.00 (<strong>18.61% &rarr; 33.92% RMS, 428.8% peak, <em>p</em><sub>max</sub> = 5.36<em>p&#772;</em>, <em>T</em><sub>max</sub> = 1.30<em>T<sub>b</sub></em></strong>, dynamic slip 0.697).
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-twophase-convergence-slip.png" alt="32xs to 64xs bare 1T axial convergence showing robust -0.022 Marble drag shift, floor-subtracted baffle and 5 percent cavity damping, and 48xs bare slip runaway vs controlled quench" />
+        <figcaption>
+          <strong>Entry <code>020</code> (Exp 2 &amp; 3, hardened per Peer Review #17):</strong> Bare <em>1T</em> axial convergence across <code>32xs &rarr; 48xs &rarr; 64xs</code> isolating &Delta;&alpha;<sub>drag</sub> &approx; &minus;0.022 (left), matched <em>A</em><sub>0</sub> = 0 floor-subtracted baffle/cavity damping revealing 750&times; <em>1R</em> attenuation at <code>w1R = 3.50</code> vs. degraded 176&times; at 3.16 (middle), and <code>48xs</code> bare ballistic slip runaway (33.9% RMS) vs. controlled 5% cavity quench across both &tau;<sub><em>d</em></sub> = 0.05 and 0.55 (right).
+        </figcaption>
+      </figure>
+      <p>
+        In stark contrast to the unstable bare chamber, the <strong>5-baffle + 5.0% cavity + &psi; = 0.25 feed control package</strong> proves completely robust across the entire two-phase Stokes spectrum. Subtracting matched <em>A</em><sub>0</sub> = 0 baffled references unmasks <strong>84.7&times; <em>1T</em></strong> and <strong>750&times; <em>1R</em></strong> attenuation on <code>48xs</code> (and shows that lowering <code>w1R</code> to bare 3.16 hurts <em>1R</em> damping to 176&times; because the coupled cavity shifts the mode upward). All nonlinear bombs&mdash;including fine-mist &tau;<sub><em>d</em></sub> = 0.05 on both <code>32xs</code> (0.035%) and <code>48xs</code> (0.050%), and slow-vaporization <em>k<sub>v</sub></em> = 0.15, <em>A</em><sub>0</sub> = 0.30 through <em>t</em> = 200 (0.53%)&mdash;quench cleanly. Coupled-path Brownian &Delta;<em>t</em>-invariance holds to <code>5.04&times;10<sup>&minus;4</sup></code>, and controlled stochastic forcing remains bounded across <code>32xs</code> (1.27&ndash;1.28%), <code>48xs</code> (1.36%), and &sigma; = 0.004 (2.97%, local scaling slopes 1.94 / 2.18 becoming weakly nonlinear at <em>T</em><sub>max</sub> = 1.29<em>T<sub>b</sub></em> with zero escape).
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-twophase-stochastic.png" alt="Coupled Brownian dt-invariance at 5.04e-4, controlled 32xs and 48xs stochastic trajectories, and same-seed local sigma-scaling slopes 1.94 and 2.18" />
+        <figcaption>
+          <strong>Entry <code>020</code> (Exp 4, hardened per Peer Review #17):</strong> Coupled-path Brownian &Delta;<em>t</em>-invariance (<code>rel diff = 5.04&times;10<sup>&minus;4</sup></code>, left), controlled <code>32xs</code> 4-seed ensembles plus <code>48xs</code> fine-mist stress run confirming bounded stochastic response (middle), and same-seed &sigma;-scaling showing local slopes 1.94 &rarr; 2.18 with zero escape (right).
+        </figcaption>
+      </figure>
+      <div class="callout">
+        <strong>Archived Audit Receipt &amp; Explicit Scope:</strong> Full verbatim audit archived at <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-17-rocket-020.md">Peer Review #17 (<code>020</code>, commit <code>54fbb2f</code>)</a> and synthesized in <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/SYNTHESIS.md">Law #23 &amp; Dead End #22</a>. Dilute point-volume monodisperse spray limit (&phi;<sub>&ell;</sub> &ll; 1, constant &tau;<sub><em>d</em></sub>, isothermal liquid enthalpy at <em>T</em><sub>in</sub>, constant <em>L<sub>v</sub></em> = 0.12; polydisperse secondary breakup deferred to <code>021</code>).
       </div>
 
       <h2 id="milestone-12">Milestone 12 Update: Conserved 3-Species 2-Step Gas-Phase Kinetics, Axial Flame-Resolution Audit, Fast vs. Slow Vaporization <em>k</em> = 0 Scope &amp; Linear Stochastic Floor (<code>019</code>)</h2>
@@ -705,7 +738,7 @@ uv run python plasma-nozzles/sim/exp001_mhd_kelvin_helmholtz.py
 uv run python grid-stability/sim/exp001_gfm_placement_and_saturation.py</code></pre>
 
       <p>
-        Next up: upgrading from Entry <code>019</code>&rsquo;s single-fluid ideal-gas 3-species kinetics to a <strong>true dilute two-phase spray EOS</strong> (<em>p</em> = &rho;(1 &minus; <em>Y</em><sub>&ell;</sub>)<em>RT</em>, capturing near-faceplate mixture sound-speed depression) coupled with <strong>finite-Stokes-number Euler&ndash;Euler droplet velocity slip</strong> (<strong>u</strong><sub>&ell;</sub> &ne; <strong>u</strong><sub><em>g</em></sub>) and acoustic droplet-drag damping on flame-resolved axially stretched grids (<code>rocket-combustion/020</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
+        Next up: <strong>polydisperse multi-bin droplet size distributions and Weber-number secondary acoustic breakup</strong> in the 10-equation Euler&ndash;Euler bell (testing whether slip-induced droplet shattering dynamically shifts coarse sprays into the Marble-drag band or toward fine-mist instability, <code>rocket-combustion/021</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
       </p>
 
       <footer>

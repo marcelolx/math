@@ -47,7 +47,7 @@ An open, general-purpose research notebook for tackling narrow, verifiable probl
 | [`017`](rocket-combustion/entries/017-3d-noslip-wakes-bell-quench.md) | 3D Adiabatic No-Slip Baffle Wakes, Azimuthal Convergence, `1T1L` Port Basin & 5-Mode vs. $k=0$ Bell Audit | ✅ | [Review #14](reviews/peer-review-14-rocket-017.md) (`d5f6e39`) |
 | [`018`](rocket-combustion/entries/018-3d-stokes-walls-k0-fold-noise.md) | Stretched-Grid Outer-Wall Stokes Layers, Subcritical $k=0$ Fold, Radial Outer-Wall Quench & Stochastic Flip | ✅ | [Review #15](reviews/peer-review-15-rocket-018.md) (`1f4afee`) |
 | [`019`](rocket-combustion/entries/019-3d-spray-arrhenius-bell.md) | Conserved 3-Species 2-Step Finite-Rate Gas-Phase Kinetics in the 3D Transonic Bell | ✅ | [Review #16](reviews/peer-review-16-rocket-019.md) (`79303fb`) |
-| [`020`](rocket-combustion/entries/020-3d-two-phase-euler-euler.md) | True Dilute Two-Phase Euler–Euler Spray EOS, Finite-Stokes Drag, Slip Runaway & Controlled Quench | ✅ | [Review #17](reviews/peer-review-17-rocket-020.md) *(hardened)* |
+| [`020`](rocket-combustion/entries/020-3d-two-phase-euler-euler.md) | True Dilute Two-Phase Euler–Euler Spray EOS, Finite-Stokes Drag, Slip Runaway & Controlled Quench | ✅ | [Review #17](reviews/peer-review-17-rocket-020.md) (`54fbb2f`) |
 
 ### 2. Plasma Nozzles & MHD Propulsion ([`plasma-nozzles/`](./plasma-nozzles/) · [`SYNTHESIS.md`](./plasma-nozzles/SYNTHESIS.md))
 
