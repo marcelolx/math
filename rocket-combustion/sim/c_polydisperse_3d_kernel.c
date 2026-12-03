@@ -46,6 +46,13 @@ static inline double van_leer(double a, double b) {
     double ab = a * b;
     return (ab > 0.0) ? (2.0 * ab / (a + b)) : 0.0;
 }
+static inline double minmod_lim(double a, double b) {
+    if (a * b <= 0.0) return 0.0;
+    return (fabs(a) < fabs(b)) ? a : b;
+}
+static inline double apply_limiter(int limiter_id, double a, double b) {
+    return (limiter_id == 1) ? minmod_lim(a, b) : van_leer(a, b);
+}
 
 static inline void hllc_6var_gas(
     double rL, double vnL, double vt1L, double vt2L, double pL, double yvL,
@@ -128,6 +135,7 @@ typedef struct {
     int track_open_budget;
     int slip_mode;          /* 0 = 3D slip |u_g - u_b|, 1 = azimuthal slip |w_g - w_b| */
     int brk_mode;           /* 0 = 3D Weber slip, 1 = transverse (v,w) Weber slip */
+    int limiter_id;         /* 0 = van_leer, 1 = minmod */
 
     double M_c, dth, mu, k_th, D_v;
     double Theta, T_in0, rho_g_in0, Y_l_in, f_c_in, Z_in, Q_c, L_vap, e_l0;
@@ -167,7 +175,7 @@ typedef struct {
 PolyCtx *pd_ctx_create(
     int nx, int nr, int nth, int mode, int outer_wall_noslip,
     int has_baffles, int baffle_noslip, int has_feed, int f_nl, int f_check_valve,
-    int n_cav, int has_noise, int track_open_budget, int slip_mode, int brk_mode,
+    int n_cav, int has_noise, int track_open_budget, int slip_mode, int brk_mode, int limiter_id,
     double M_c, double dth, double mu, double k_th, double D_v,
     double Theta, double Y_l_in, double f_c_in, double Q_c, double L_vap,
     double kv_c, double kv_f, double Arxn, double theta_a, double n_rxn, double ap, double aT,
@@ -193,7 +201,7 @@ PolyCtx *pd_ctx_create(
     c->has_baffles = has_baffles; c->baffle_noslip = baffle_noslip;
     c->has_feed = has_feed; c->f_nl = f_nl; c->f_check_valve = f_check_valve;
     c->n_cav = n_cav; c->has_noise = has_noise; c->track_open_budget = track_open_budget;
-    c->slip_mode = slip_mode; c->brk_mode = brk_mode;
+    c->slip_mode = slip_mode; c->brk_mode = brk_mode; c->limiter_id = limiter_id;
     c->M_c = M_c; c->dth = dth; c->mu = mu; c->k_th = k_th; c->D_v = D_v;
     c->Theta = Theta; c->T_in0 = T_B / Theta; c->rho_g_in0 = P_BAR / c->T_in0;
     c->Y_l_in = Y_l_in; c->f_c_in = dclip(f_c_in, 0.0, 1.0);
@@ -468,8 +476,8 @@ void pd_compute_rhs_c(
                         const double *pv = Px + v * px_stride_v + m;
                         double p0 = pv[(size_t)f * n_rt], p1 = pv[(size_t)(f + 1) * n_rt];
                         double p2 = pv[(size_t)(f + 2) * n_rt], p3 = pv[(size_t)(f + 3) * n_rt];
-                        qL[v] = p1 + hdx_l * van_leer((p1 - p0) * inv_dLl, (p2 - p1) * inv_dRl);
-                        qR[v] = p2 - hdx_r * van_leer((p2 - p1) * inv_dLr, (p3 - p2) * inv_dRr);
+                        qL[v] = p1 + hdx_l * apply_limiter(c->limiter_id, (p1 - p0) * inv_dLl, (p2 - p1) * inv_dRl);
+                        qR[v] = p2 - hdx_r * apply_limiter(c->limiter_id, (p2 - p1) * inv_dLr, (p3 - p2) * inv_dRr);
                     }
                     if (mode == 1 && f == 0) {
                         for (int v = 0; v < NVAR; v++) qL[v] = (v == 1 || v == 7 || v == 11) ? -qR[v] : qR[v];
@@ -574,8 +582,8 @@ void pd_compute_rhs_c(
                     const double *pev = Pe + v * pe_stride_v + (size_t)i * pe_stride_x + k;
                     double p0 = pev[(size_t)jf * nth], p1 = pev[(size_t)(jf + 1) * nth];
                     double p2 = pev[(size_t)(jf + 2) * nth], p3 = pev[(size_t)(jf + 3) * nth];
-                    qL[v] = p1 + hde_l * van_leer((p1 - p0) * inv_dLl, (p2 - p1) * inv_dRl);
-                    qR[v] = p2 - hde_r * van_leer((p2 - p1) * inv_dLr, (p3 - p2) * inv_dRr);
+                    qL[v] = p1 + hde_l * apply_limiter(c->limiter_id, (p1 - p0) * inv_dLl, (p2 - p1) * inv_dRl);
+                    qR[v] = p2 - hde_r * apply_limiter(c->limiter_id, (p2 - p1) * inv_dLr, (p3 - p2) * inv_dRr);
                 }
                 double vnL = nxe_f * qL[1] + nre_f * qL[2], vt1L = -nre_f * qL[1] + nxe_f * qL[2];
                 double vncL = nxe_f * qL[7] + nre_f * qL[8], vtc1L = -nre_f * qL[7] + nxe_f * qL[8];
@@ -645,8 +653,8 @@ void pd_compute_rhs_c(
                 double qL[NVAR], qR[NVAR];
                 for (int v = 0; v < NVAR; v++) {
                     const double *pv = P + v * ncell + base;
-                    qL[v] = pv[km1] + (zL ? 0.0 : 0.5 * van_leer(pv[km1] - pv[km2], pv[k0] - pv[km1]));
-                    qR[v] = pv[k0]  - (zR ? 0.0 : 0.5 * van_leer(pv[k0] - pv[km1], pv[kp1] - pv[k0]));
+                    qL[v] = pv[km1] + (zL ? 0.0 : 0.5 * apply_limiter(c->limiter_id, pv[km1] - pv[km2], pv[k0] - pv[km1]));
+                    qR[v] = pv[k0]  - (zR ? 0.0 : 0.5 * apply_limiter(c->limiter_id, pv[k0] - pv[km1], pv[kp1] - pv[k0]));
                 }
                 int is_baf = (c->has_baffles && c->baffle_th_face[bface_base + kf]);
                 size_t idL = base + km1, idR = base + k0;

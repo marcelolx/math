@@ -1,51 +1,54 @@
-"""Entry 021: Polydisperse Multi-Bin Euler-Euler Spray, the Sauter Mean Diameter
-Acoustic-Damping Fallacy, and Weber-Number Secondary Acoustic Droplet Breakup
-in a 3D Smooth-Bell Rocket Combustor.
+"""Entry 021 (Hardened per Peer Review #18): Polydisperse Multi-Bin Euler-Euler Spray,
+Peak-Straddling SMD Acoustic-Damping Fallacy vs. Reacting Flame-Shift Confound, and
+Limiter-/d^2-Law-Audited Weber-Number Secondary Acoustic Droplet Breakup.
 
-Upgrades Entry 020's 10-equation monodisperse dilute two-phase Euler-Euler solver
-to a 14-equation 2-bin polydisperse Euler-Euler solver with exact mass-, momentum-,
-and Second-Law-energy-conserving Weber-number secondary aerodynamic droplet breakup
-(c_polydisperse_3d_kernel.c):
+Upgrades Entry 020's 10-equation monodisperse dilute two-phase Euler-Euler solver to a
+14-equation 2-bin polydisperse Euler-Euler C99 solver (c_polydisperse_3d_kernel.c)
+supporting both van Leer (limiter_id=0) and minmod (limiter_id=1) MUSCL reconstruction:
   - Gas phase (6 conserved vars): rho_g, rho_g*u_g, rho_g*v_g, r*rho_g*w_g, E_g, rho_v
-    with true gas-only EOS p = (gamma - 1)*(E_g - 0.5*rho_g*|u_g|^2) = rho_g * R * T_g.
-  - Coarse parent droplet bin c (4 conserved vars): rho_c, rho_c*u_c, rho_c*v_c, r*rho_c*w_c
-    (large Stokes time tau_c, baseline vaporization kv_c, slip coefficient beta_u_c).
-  - Fine daughter droplet bin f (4 conserved vars): rho_f, rho_f*u_f, rho_f*v_f, r*rho_f*w_f
-    (small Stokes time tau_f < tau_c, d^2-law vaporization kv_f >= kv_c, beta_u_f).
-  - Exact Pilch-Erdman / Ranger-Nicholls Weber-number secondary breakup (c -> f):
-      w_brk = k_brk * rho_c * max(0, sqrt(rho_g) * |u_g - u_c| - s_crit)
-    with daughter droplets inheriting parent velocity u_c and exact positive-definite
-    mixing dissipation +0.5 * w_brk * |u_c - u_f|^2 (for rho_f > 1e-12) returned to E_g,
-    guaranteeing exact algebraic cancellation of all 6 interphase sources in total energy.
+    with true gas-only ideal EOS p = (gamma - 1)*(E_g - 0.5*rho_g*|u_g|^2) = rho_g*R*T_g.
+  - Coarse parent bin c (4 conserved vars): rho_c, rho_c*u_c, rho_c*v_c, r*rho_c*w_c.
+  - Fine daughter bin f (4 conserved vars): rho_f, rho_f*u_f, rho_f*v_f, r*rho_f*w_f.
+  - Pilch-Erdman / Ranger-Nicholls Weber-number secondary aerodynamic breakup (c -> f):
+      w_brk = k_brk * rho_c * max(0, sqrt(rho_g)*|u_g - u_c| - s_crit),
+    with daughters inheriting parent velocity u_c and positive-definite mixing dissipation
+    +0.5*w_brk*|u_c - u_f|^2 * 1_{rho_f > 1e-12} returned to E_g (exact algebraic
+    cancellation in total energy for rho_f >> EPS_LM = 1e-12).
 
-Experiments:
-  Exp 1: 14-eq -> 10-eq bit-exact reduction, independent pure-NumPy 14-eq RHS parity
-         (all 14 vars < 1e-14 on wavy baffled bell with active breakup), closed wavy-bell
-         invariants, uniform-cylinder O(dt^2) active-breakup energy conservation, open-bell
-         mass/energy budget, rigid-body rotation viscous torque (nr = 8..64), exact 2-bin
-         polydisperse Marble-Temkin-Dobbins quartic 3D benchmark (1T & 1R, bimodal vs SMD
-         surrogate + nr = 14, 20, 28 refinement), and converged global-dt axisymmetric bases.
-  Exp 2: Polydisperse linear stability spectrum & the Sauter Mean Diameter Acoustic-Damping
-         Fallacy across coarse mass fraction f_c in {0.0, 0.25, 0.50, 0.75, 1.0} (Pair I:
-         tau_c=5.0, tau_f=0.55; Pair II: broad bimodal tau_c=5.0, tau_f=0.05 vs exact SMD
-         surrogate tau_SMD=0.1653 & mass-mean tau_mm=2.525) across 32xs -> 48xs -> 64xs
-         (3-grid Richardson extrapolation) + matched A0=0 floor-subtracted 48xs cavity damping.
-  Exp 3: The Weber Secondary Breakup Paradox on flame-resolved 48xs (t = 55, exact re-based
-         equilibria, zero base confound): no-breakup baseline vs Regime A (Pure Drag-Window
-         Rescue, tau_f=0.55, Lambda_v=1.0), Crossover (tau_f=0.55, Lambda_v=3.0), and Regime B
-         (Autocatalytic Atomization-Burst Stripping, tau_f=0.05, Lambda_v=8.0, k_brk=60 & 120)
-         at both beta_u=0 and beta_u=15, plus 48xs & 32xs controlled-bell stress tests
-         (5 baffles + 5.0% cavities + psi=0.25 feed) at A0=0.08 and A0=0.14.
-  Exp 4: Coupled-path Brownian dt-invariance with active Weber breakup + stochastic turbulence
-         audit (32xs 3-seed + sigma=0.0040, and 48xs sigma=0.0020 & 0.0040) under worst-case
-         Regime B breakup on the 5.0% controlled bell.
+Hardened Experiment Matrix (Peer Review #18 — all 11 checklist items resolved):
+  Exp 1: 14-eq -> 10-eq exact reduction, independent pure-NumPy 14-eq source parity,
+         bin-swap symmetry, periodic wavy-duct invariants, uniform-cylinder O(dt^2)
+         energy convergence with active breakup (both populated rf=0.08 AND empty-bin
+         rf=0 starts), rigid-body rotation viscous torque (nr=8..64), exact 2-bin
+         Marble-Temkin-Dobbins quartic benchmark (1T & 1R, nr=14/20/28) plus Jensen's
+         inequality counterexamples when both bins lie on a single convex tail.
+  Exp 2: Deconfounded SMD Acoustic-Damping Fallacy:
+         (2A) Cold frozen-chemistry (kv=Arxn=0, Z=0.35) 48xs 3D smooth-bell throughflow
+              isolating pure Marble drag (bi50 vs SMD vs MM vs coarse, 1T & 1R).
+         (2B) Hot reacting smooth bell across 32xs -> 48xs -> 64xs + 48xs n_theta=60
+              with common-order GCI band (dropping mixed-p alpha_inf), explicitly
+              showing base-flow flame-shift (x_f) Rayleigh changes overpower and invert
+              the cold Marble drag ordering; plus matched A0=0 floor-subtracted 48xs
+              cavity damping reporting all estimators (env, cos, pk, r2) consistently.
+  Exp 3: Limiter- & d^2-Law-Audited Weber Secondary Breakup on 48xs (plus 32xs/64xs):
+         (3A) Limiter/grid sensitivity (48xs van Leer vs 48xs minmod vs 32xs vs 64xs)
+              establishing breakup as a conditional amplifier of an unstable bare flame.
+         (3B) Exact d^2-law consistent pairs (Lambda_v = tau_c/tau_f = 9.09 for tau_f=0.55
+              and 100 for tau_f=0.05) proving d^2-consistent breakup ALWAYS accelerates
+              runaway, contrasted with artificial constant-kv (Lambda_v=1) drag ablation
+              extended to t=100 (growth-rate trimming only, no stabilization).
+         (3C) Controlled 5-baffle + 5.0% cavity + psi=0.25 stress tests using windowed
+              [35,45] late means/ranges (NOT beat-minimum endpoints) plus A0=0.14
+              extended to t=110 confirming slow monotonic quench.
+  Exp 4: Coupled-path Brownian dt-invariance on converged 48xs base near CFL
+         (dt_f=2.5e-4 vs dt_c=5.0e-4) + 3-seed t=70 48xs sigma=0.0040 stochastic audit
+         (exposing seed-22 upward drift to ~8.3%!) + 32xs unforced base-residual floor.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 import pickle
 import sys
 import time
@@ -65,7 +68,7 @@ if str(SIM_DIR) not in sys.path:
 
 import exp019_3d_spray_arrhenius_bell as e19
 import exp020_3d_two_phase_euler_euler as e20
-from c_polydisperse_3d_wrapper import PolydisperseCKernel, load_c_polydisperse_lib
+from c_polydisperse_3d_wrapper import PolydisperseCKernel, get_kernel_sha, load_c_polydisperse_lib
 from c_twophase_3d_wrapper import TwoPhaseCKernel
 
 GAMMA = e20.GAMMA
@@ -81,7 +84,6 @@ RE_DEF = e20.RE_DEF
 TAU_INJ_DEF = e20.TAU_INJ_DEF
 S11, S21, S31, S02 = e20.S11, e20.S21, e20.S31, e20.S02
 
-# Baseline polydisperse spray parameters (matches Entry 020 exactly when f_c_in=1, k_brk=0)
 PD_DEF = dict(
     Theta=2.4,
     Y_l_in=0.55,
@@ -103,18 +105,22 @@ PD_DEF = dict(
     s_crit=0.08,
 )
 
-# Exact SMD and mass-mean Stokes times for 50/50 broad bimodal (tau_c=5.0, tau_f=0.05)
 TAU_BROAD_C = 5.0
 TAU_BROAD_F = 0.05
-TAU_SMD_50 = float((1.0 / (0.5 / np.sqrt(TAU_BROAD_C) + 0.5 / np.sqrt(TAU_BROAD_F))) ** 2)  # 0.165289...
-TAU_MM_50 = float(0.5 * TAU_BROAD_C + 0.5 * TAU_BROAD_F)  # 2.525
+TAU_SMD_50 = float((1.0 / (0.5 / np.sqrt(TAU_BROAD_C) + 0.5 / np.sqrt(TAU_BROAD_F))) ** 2)
+TAU_MM_50 = float(0.5 * TAU_BROAD_C + 0.5 * TAU_BROAD_F)
 
 OUT_DIR = Path(__file__).resolve().parent.parent / "results"
 CACHE_DIR = Path.home() / ".cache" / "marcelolx-math" / "exp021"
 
 
 def pd_energy_params(sp: dict) -> tuple[float, float, float, float]:
-    return e20.tp_energy_params(sp)
+    T_in = T_B / float(sp["Theta"])
+    Y_l_in = float(sp["Y_l_in"])
+    L_vap = float(sp["L_vap"])
+    Q_c = (CP * (T_B - T_in) / Y_l_in + L_vap) if Y_l_in > 1e-12 else 0.0
+    H_l_const = Q_c - L_vap + CP * T_in
+    return T_in, Q_c, L_vap, H_l_const
 
 
 def marble_quartic_root(k: float, Z_c: float, tau_c: float, Z_f: float, tau_f: float, c_g: float = 1.0) -> tuple[float, float]:
@@ -191,7 +197,6 @@ def conserved_invariants_14(Q: np.ndarray, g: dict, sp: dict) -> tuple[float, fl
 
 
 def fit_damped_cos(ts: np.ndarray, ys: np.ndarray) -> tuple[float, float, float]:
-    """FFT-seeded nonlinear least-squares damped cosine fit -> (alpha, omega, R2)."""
     t0 = ts - ts[0]
     dt = float(np.mean(np.diff(t0)))
     y_c = ys - np.mean(ys)
@@ -211,10 +216,8 @@ def fit_damped_cos(ts: np.ndarray, ys: np.ndarray) -> tuple[float, float, float]
 
 
 def fit_sliding_peak_decay(ts: np.ndarray, ys: np.ndarray, t_lo: float, t_hi: float, win: float = 2.6) -> float:
-    """Upper-envelope sliding-window peak log-slope (immune to coupled cavity beating)."""
     t_centers = np.arange(t_lo + 0.5 * win, t_hi - 0.5 * win + 1e-9, 0.5 * win)
-    peaks = []
-    t_ok = []
+    peaks, t_ok = [], []
     for tc in t_centers:
         m = (ts >= tc - 0.5 * win) & (ts <= tc + 0.5 * win)
         if np.any(m):
@@ -294,10 +297,11 @@ def relax_axi_pd_base(
     Re: float = RE_DEF,
     outer_wall_noslip: bool = True,
     sp_override: dict | None = None,
+    limiter_id: int = 0,
     t_max: float = 400.0,
     rhs_tol: float = 1e-10,
 ) -> dict:
-    """Relax exact axisymmetric 14-eq reacting smooth-bell base using global-dt C99 RK2."""
+    """Relax exact axisymmetric 14-eq smooth-bell base using global-dt C99 RK2."""
     sp = dict(PD_DEF)
     if sp_override:
         sp.update(sp_override)
@@ -313,17 +317,26 @@ def relax_axi_pd_base(
     xc = gb["xc"][:, None, None]
     Rm = gb["Rm"][:, None, None]
 
-    s = np.clip(xc / 0.45, 0.0, 1.0)
-    Tg = T_in * (1.0 - s) + T_B * s
-    rg = P_BAR / Tg
-    yl = Y_l_in * np.exp(-xc / 0.30)
-    rl = rg * (yl / np.maximum(1.0 - yl, 1e-4))
-    ug = ((1.0 - yl) * M_C_DEF) / (rg * Rm * Rm)
-    ul = np.where(rl > 1e-12, (yl * M_C_DEF) / np.maximum(rl * Rm * Rm, 1e-12), ug)
+    is_cold = (float(sp["kv_c"]) == 0.0 and float(sp["kv_f"]) == 0.0 and float(sp["Arxn"]) == 0.0)
+    if is_cold:
+        Tg = np.full_like(xc, T_in)
+        rg = P_BAR / Tg
+        Z_in = Y_l_in / max(1.0 - Y_l_in, 1e-6)
+        rl = Z_in * rg
+        ug = ((1.0 - Y_l_in) * M_C_DEF) / (rg * Rm * Rm)
+        ul = ug.copy()
+    else:
+        s = np.clip(xc / 0.45, 0.0, 1.0)
+        Tg = T_in * (1.0 - s) + T_B * s
+        rg = P_BAR / Tg
+        yl = Y_l_in * np.exp(-xc / 0.30)
+        rl = rg * (yl / np.maximum(1.0 - yl, 1e-4))
+        ug = ((1.0 - yl) * M_C_DEF) / (rg * Rm * Rm)
+        ul = np.where(rl > 1e-12, (yl * M_C_DEF) / np.maximum(rl * Rm * Rm, 1e-12), ug)
 
     P0 = np.zeros((14, nx, nr, 1), dtype=np.float64)
     P0[0] = rg; P0[1] = ug; P0[4] = P_BAR
-    P0[5] = 0.04 * np.exp(-((xc - 0.20) / 0.15) ** 2)
+    P0[5] = 0.0 if is_cold else (0.04 * np.exp(-((xc - 0.20) / 0.15) ** 2))
     P0[6] = f_c * rl; P0[7] = ul
     P0[10] = (1.0 - f_c) * rl; P0[11] = ul
     Q = to_Q14(P0, gb)
@@ -335,9 +348,8 @@ def relax_axi_pd_base(
         1e30, TAU_INJ_DEF, P_BAR, float(np.sum(gb["dA_in"])), 0.24, 0.0, 1e30,
         gb, dn_w[:, None], np.full((nr, 1), P_BAR),
         np.zeros((nx, nr, 2), dtype=np.uint8), np.zeros((nx, nr, 3), dtype=np.uint8),
-        None, None,
+        None, None, limiter_id=limiter_id,
     )
-    t0_w = time.perf_counter()
     t_now = 0.0
     rhs_max = 1.0
     brk_base_rate = 0.0
@@ -352,7 +364,6 @@ def relax_axi_pd_base(
         rhs_max = float(np.max(rmat))
         if rhs_max < rhs_tol and t_now >= 120.0:
             break
-    wall = time.perf_counter() - t0_w
     ker.close()
 
     P = from_Q14(Q, gb)
@@ -362,18 +373,18 @@ def relax_axi_pd_base(
     w_rxn = e20.eval_tp_rxn_rate(rg_, p_, Tg_, yvg_, sp)
     q_ax = np.sum((Q_c * w_rxn)[ch] * V[ch], axis=(1, 2))
     q_sum = float(np.sum(q_ax))
-    x_f = float(np.sum(gb["xc"][ch] * q_ax) / max(q_sum, 1e-30))
-    cum = np.cumsum(q_ax) / max(q_sum, 1e-30)
-    n90 = int(np.sum((cum >= 0.05) & (cum <= 0.95))) + 1
+    x_f = float(np.sum(gb["xc"][ch] * q_ax) / max(q_sum, 1e-30)) if q_sum > 1e-20 else 0.0
+    cum = np.cumsum(q_ax) / max(q_sum, 1e-30) if q_sum > 1e-20 else np.zeros_like(q_ax)
+    n90 = int(np.sum((cum >= 0.05) & (cum <= 0.95))) + 1 if q_sum > 1e-20 else 0
     i_end = int(np.where(ch)[0][-1])
     Z_ch_c = float(np.sum(rc_[ch] * V[ch]) / np.sum(rg_[ch] * V[ch]))
     Z_ch_f = float(np.sum(rf_[ch] * V[ch]) / np.sum(rg_[ch] * V[ch]))
     s_we_ch = np.sqrt(rg_[ch] * ((ug_[ch] - uc_[ch]) ** 2 + (vg_[ch] - vc_[ch]) ** 2))
-    s_we_ch_max = float(np.max(s_we_ch * (rc_[ch] > 1e-3)))
+    s_we_ch_max = float(np.max(s_we_ch * (rc_[ch] > 1e-3))) if np.any(rc_[ch] > 1e-3) else 0.0
     return {
         "P_axi": P[:, :, :, 0],
-        "nx": nx, "nr": nr, "x_stretch": x_stretch, "Re": Re, "sp": sp,
-        "t_final": t_now, "rhs_max": rhs_max, "wall_s": wall,
+        "nx": nx, "nr": nr, "x_stretch": x_stretch, "Re": Re, "limiter_id": limiter_id, "sp": sp,
+        "t_final": t_now, "rhs_max": rhs_max,
         "x_f": x_f, "n90": n90,
         "p_ch_mean": float(np.sum(p_[ch] * V[ch]) / np.sum(V[ch])),
         "T_core_end": float(np.mean(Tg_[i_end, : max(nr // 2, 1), 0])),
@@ -392,6 +403,7 @@ def simulate_3d_pd_ns(
     outer_wall_noslip: bool = True,
     sp_override: dict | None = None,
     prim_base: np.ndarray | None = None,
+    limiter_id: int = 0,
     init_type: str = "spin_1T",
     A0: float = 1e-4,
     t_end: float = 32.0,
@@ -409,11 +421,10 @@ def simulate_3d_pd_ns(
     Z_quiescent_c: float = 0.0,
     Z_quiescent_f: float = 0.0,
 ) -> dict:
-    """Run a 3D 14-equation polydisperse Euler-Euler simulation using the C99 kernel."""
     sp = dict(PD_DEF)
     if sp_override:
         sp.update(sp_override)
-    T_in, Q_c, L_vap, H_l_const = pd_energy_params(sp)
+    T_in, Q_c, L_vap, _ = pd_energy_params(sp)
     mu = (1.0 / Re) if np.isfinite(Re) and Re > 0.0 else 0.0
     k_th = CP * mu / PR
     D_v = mu / SC
@@ -469,21 +480,17 @@ def simulate_3d_pd_ns(
         dp = A_eq * j1 * np.cos(T3) * ch_env
         P[2] += A_eq * j1p * np.sin(T3) * ch_env * inv_rc_b
         P[3] += A_eq * (j1 / np.maximum(S11 * E3, 1e-12)) * np.cos(T3) * ch_env * inv_rc_b
-        P[4] += dp
-        P[0] += dp * inv_c2_b
+        P[4] += dp; P[0] += dp * inv_c2_b
     elif init_type == "stand_1T":
         j1 = jv(1, S11 * E3) / abs(jv(1, S11))
         dp = A_eq * np.sqrt(2.0) * j1 * np.cos(T3) * ch_env
-        P[4] += dp
-        P[0] += dp * inv_c2_b
+        P[4] += dp; P[0] += dp * inv_c2_b
     elif init_type == "1R":
         dp = A_eq * jv(0, S02 * E3) * ch_env
-        P[4] += dp
-        P[0] += dp * inv_c2_b
+        P[4] += dp; P[0] += dp * inv_c2_b
     elif init_type == "1L":
         dp = A_eq * np.cos(np.pi * xc[:, None, None] / L_A) * ch_env
-        P[4] += dp
-        P[0] += dp * inv_c2_b
+        P[4] += dp; P[0] += dp * inv_c2_b
     else:
         raise ValueError(f"Unknown init_type: {init_type}")
 
@@ -523,9 +530,9 @@ def simulate_3d_pd_ns(
         has_feed, feed_nl, feed_check_valve, cavs, has_noise, track_open_budget, 0, 0,
         M_C_DEF, mu, k_th, D_v, sp, Q_c, L_vap, feed_psi, TAU_INJ_DEF, p_face_base, A_in_tot,
         cfl, noise_sigma, noise_t_off, g, dn_w[:, None], p_in_base, bth, bsz, wf_noise, noise_basis,
+        limiter_id=limiter_id,
     )
 
-    # Modal projection bases on chamber (explicit 3D broadcast!)
     proj_1T_c = np.broadcast_to((jv(1, S11 * E3) / abs(jv(1, S11))) * np.cos(T3), (nx, nr, nth))
     proj_1T_s = np.broadcast_to((jv(1, S11 * E3) / abs(jv(1, S11))) * np.sin(T3), (nx, nr, nth))
     proj_1R = np.broadcast_to(jv(0, S02 * E3) * np.ones_like(T3), (nx, nr, nth))
@@ -543,7 +550,6 @@ def simulate_3d_pd_ns(
     peak_brk_rate = 0.0
     dt_sum = 0.0
 
-    t0_w = time.perf_counter()
     t = 0.0
     m_inj = M_C_DEF
     n_steps = 0
@@ -616,7 +622,6 @@ def simulate_3d_pd_ns(
                 break
         sample(t)
 
-    wall = time.perf_counter() - t0_w
     fin_inv = np.array(conserved_invariants_14(Q, g, sp), dtype=np.float64)
     ker.close()
 
@@ -626,7 +631,8 @@ def simulate_3d_pd_ns(
     c1R_a = np.array(c1R_l); c1L_a = np.array(c1L_l)
     slip_a = np.array(slip_l)
     dyn_mask = ts_a >= 1.0
-    inj_coarse = float(sp["f_c_in"]) * float(sp["Y_l_in"]) * M_C_DEF * A_in_tot * max(t, 1e-12)
+    inj_coarse_rate = float(sp["f_c_in"]) * float(sp["Y_l_in"]) * M_C_DEF * A_in_tot
+    inj_coarse = inj_coarse_rate * max(t, 1e-12)
     open_mass_err = float(abs((fin_inv[0] - init_inv[0]) - cum_open_flux[0]) / max(abs(init_inv[0]), 1.0)) if track_open_budget else 0.0
     open_E_err = float(abs((fin_inv[2] - init_inv[2]) - cum_open_flux[1]) / max(abs(init_inv[2]), 1.0)) if track_open_budget else 0.0
 
@@ -636,6 +642,7 @@ def simulate_3d_pd_ns(
         "c1T": c1T_a, "s1T": s1T_a, "c1R": c1R_a, "c1L": c1L_a,
         "amp1T": np.sqrt(c1T_a ** 2 + s1T_a ** 2),
         "brk_cum": np.array(brk_cum_l),
+        "inj_coarse_rate": float(inj_coarse_rate),
         "fine_frac": np.array(ffrac_l),
         "p_max": np.array(p_max_l),
         "T_max": np.array(T_max_l),
@@ -660,12 +667,13 @@ def simulate_3d_pd_ns(
         "open_E_err": open_E_err,
         "n_steps": int(n_steps),
         "dt_mean": float(dt_sum / max(n_steps, 1)),
-        "wall_s": float(wall),
     }
 
 
 def _cache_key(tag: str, cfg: dict) -> Path:
-    blob = json.dumps(cfg, sort_keys=True, default=str).encode("utf-8")
+    cfg_k = dict(cfg)
+    cfg_k["_kernel_sha"] = get_kernel_sha()
+    blob = json.dumps(cfg_k, sort_keys=True, default=str).encode("utf-8")
     h = hashlib.sha256(blob).hexdigest()[:12]
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     return CACHE_DIR / f"{tag}_{h}.pkl"
@@ -708,13 +716,12 @@ def _run_job(job: tuple) -> tuple[str, dict]:
 
 
 def independent_numpy_rhs_14_parity() -> dict:
-    """Independent pure-NumPy 14-eq source/flux parity check on 3D wavy baffled bell with active breakup."""
     nx, nr, nth = 8, 5, 10
     g = e19.build_3d_geom(nx, nr, nth, M_c=M_C_DEF, mode="bell_smooth", x_stretch=1.5)
     bth, bsz = build_baffle_masks(g, 5)
     sp = dict(PD_DEF)
     sp.update(f_c_in=0.75, kv_c=0.45, kv_f=1.80, beta_u_c=10.0, beta_u_f=6.0, tau_c=3.0, tau_f=0.25, k_brk=35.0, s_crit=0.05)
-    T_in, Q_c, L_vap, H_l = pd_energy_params(sp)
+    T_in, Q_c, L_vap, _ = pd_energy_params(sp)
     mu = 1.0 / RE_DEF; k_th = CP * mu / PR; D_v = mu / SC
     rng = np.random.default_rng(123)
     V = g["V"]; rb = g["r_bar"]
@@ -735,7 +742,6 @@ def independent_numpy_rhs_14_parity() -> dict:
     P[13] = 0.06 * rng.standard_normal((nx, nr, nth))
     Q = to_Q14(P, g)
 
-    # 1. Exact 14-eq -> 10-eq reduction (f_c=1, k_brk=0, Q[10:]=0)
     Q10 = Q[:10].copy()
     Q14_red = np.zeros_like(Q); Q14_red[:10] = Q10
     sp10 = dict(e20.TP_DEF); sp10.update(kv=sp["kv_c"], beta_u=sp["beta_u_c"], tau_d=sp["tau_c"])
@@ -747,28 +753,25 @@ def independent_numpy_rhs_14_parity() -> dict:
                           0.24, 0.0, 1e30, g, dn_w, p_in_b, bth, bsz, None, None)
     k14r = PolydisperseCKernel(nx, nr, nth, "bell_smooth", "base", True, True, True, True, True, True, [], False, True, 0, 0,
                                M_C_DEF, mu, k_th, D_v, sp14_red, Q_c, L_vap, 0.25, TAU_INJ_DEF, P_BAR, float(np.sum(g["dA_in"])),
-                               0.24, 0.0, 1e30, g, dn_w, p_in_b, bth, bsz, None, None)
+                               0.24, 0.0, 1e30, g, dn_w, p_in_b, bth, bsz, None, None, limiter_id=0)
     r10, _, _, _, bf10 = k10.compute_rhs(Q10, M_C_DEF * 1.03)
     r14r, _, _, _, bf14, _ = k14r.compute_rhs(Q14_red, M_C_DEF * 1.03)
     red_err_0_9 = float(np.max(np.abs(r14r[:10] - r10)))
     red_err_10_13 = float(np.max(np.abs(r14r[10:])))
     k10.close(); k14r.close()
 
-    # 2. Exact source-term & breakup parity against independent pure-NumPy implementation
-    # Subtract zero-source RHS (kv=Arxn=k_brk=0, tau=0) from full RHS to isolate exact interphase sources!
     sp_nosrc = dict(sp); sp_nosrc.update(kv_c=0.0, kv_f=0.0, Arxn=0.0, k_brk=0.0, tau_c=0.0, tau_f=0.0)
     k_full = PolydisperseCKernel(nx, nr, nth, "bell_smooth", "base", True, True, True, False, False, False, [], False, False, 0, 0,
                                  M_C_DEF, mu, k_th, D_v, sp, Q_c, L_vap, 1e30, TAU_INJ_DEF, P_BAR, float(np.sum(g["dA_in"])),
-                                 0.24, 0.0, 1e30, g, dn_w, p_in_b, bth, bsz, None, None)
+                                 0.24, 0.0, 1e30, g, dn_w, p_in_b, bth, bsz, None, None, limiter_id=0)
     k_ns = PolydisperseCKernel(nx, nr, nth, "bell_smooth", "base", True, True, True, False, False, False, [], False, False, 0, 0,
                                M_C_DEF, mu, k_th, D_v, sp_nosrc, Q_c, L_vap, 1e30, TAU_INJ_DEF, P_BAR, float(np.sum(g["dA_in"])),
-                               0.24, 0.0, 1e30, g, dn_w, p_in_b, bth, bsz, None, None)
+                               0.24, 0.0, 1e30, g, dn_w, p_in_b, bth, bsz, None, None, limiter_id=0)
     r_full, _, _, _, _, brk_c = k_full.compute_rhs(Q, M_C_DEF)
     r_ns, *_ = k_ns.compute_rhs(Q, M_C_DEF)
     src_c = r_full - r_ns
     k_full.close(); k_ns.close()
 
-    # Pure-NumPy independent evaluation of all 14 source components
     Pp = from_Q14(Q, g)
     rg, ug, vg, wg, p, yvg, rc, uc, vc, wc, rf, uf, vf, wf = [Pp[k] for k in range(14)]
     Tg = p / rg
@@ -791,28 +794,19 @@ def independent_numpy_rhs_14_parity() -> dict:
     mfx, mfy, mfz = Fxf + wvf * uf, Fyf + wvf * vf, Fzf + wvf * wf
     src_np = np.zeros_like(Q)
     src_np[0] = V * (wvc + wvf)
-    src_np[1] = V * (mcx + mfx)
-    src_np[2] = V * (mcy + mfy)
-    src_np[3] = V * rb * (mcz + mfz)
+    src_np[1] = V * (mcx + mfx); src_np[2] = V * (mcy + mfy); src_np[3] = V * rb * (mcz + mfz)
     src_np[4] = V * (Q_c * w_rxn + e_l0 * (wvc + wvf) + (Fxc*uc+Fyc*vc+Fzc*wc+Fxf*uf+Fyf*vf+Fzf*wf)
                      + 0.5 * (wvc*(uc**2+vc**2+wc**2) + wvf*(uf**2+vf**2+wf**2)) + dE_brk)
     src_np[5] = V * (wvc + wvf - w_rxn)
-    src_np[6] = -V * (wvc + w_brk)
-    src_np[7] = -V * (mcx + w_brk * uc)
-    src_np[8] = -V * (mcy + w_brk * vc)
-    src_np[9] = -V * rb * (mcz + w_brk * wc)
-    src_np[10] = V * (w_brk - wvf)
-    src_np[11] = V * (w_brk * uc - mfx)
-    src_np[12] = V * (w_brk * vc - mfy)
-    src_np[13] = V * rb * (w_brk * wc - mfz)
+    src_np[6] = -V * (wvc + w_brk); src_np[7] = -V * (mcx + w_brk * uc); src_np[8] = -V * (mcy + w_brk * vc); src_np[9] = -V * rb * (mcz + w_brk * wc)
+    src_np[10] = V * (w_brk - wvf); src_np[11] = V * (w_brk * uc - mfx); src_np[12] = V * (w_brk * vc - mfy); src_np[13] = V * rb * (w_brk * wc - mfz)
 
-    # 3. Also check bin-symmetry parity: swapping coarse (6..9) and fine (10..13) with k_brk=0 must give identical swapped RHS!
     Q_sw = Q.copy()
     Q_sw[6:10], Q_sw[10:14] = Q[10:14].copy(), Q[6:10].copy()
     sp_sw = dict(sp_nosrc); sp_sw.update(f_c_in=1.0 - sp["f_c_in"])
     k_sw = PolydisperseCKernel(nx, nr, nth, "bell_smooth", "base", True, True, True, False, False, False, [], False, False, 0, 0,
                                M_C_DEF, mu, k_th, D_v, sp_sw, Q_c, L_vap, 1e30, TAU_INJ_DEF, P_BAR, float(np.sum(g["dA_in"])),
-                               0.24, 0.0, 1e30, g, dn_w, p_in_b, bth, bsz, None, None)
+                               0.24, 0.0, 1e30, g, dn_w, p_in_b, bth, bsz, None, None, limiter_id=0)
     r_sw, *_ = k_sw.compute_rhs(Q_sw, M_C_DEF)
     k_sw.close()
     flux_sym_err = float(max(
@@ -825,6 +819,7 @@ def independent_numpy_rhs_14_parity() -> dict:
     brk_rate_np = float(np.sum(V * w_brk))
     brk_rate_err = float(abs(brk_c - brk_rate_np) / max(brk_rate_np, 1e-30))
     return {
+        "kernel_sha": get_kernel_sha(),
         "red10_max_diff_0_9": red_err_0_9,
         "red10_max_diff_10_13": red_err_10_13,
         "source_14eq_numpy_rel_err": src_rel_err,
@@ -834,11 +829,9 @@ def independent_numpy_rhs_14_parity() -> dict:
 
 
 def run_exp1_verification() -> dict:
-    """Exp 1: 14-eq parity, conservation, O(dt^2) breakup energy, rigid-rotation, & Marble quartic."""
-    print("[Exp 1] Running 14-eq parity, conservation, rigid-rotation & Marble quartic checks...", flush=True)
+    print("[Exp 1] Running 14-eq parity, active-breakup O(dt^2), rigid-rotation, Marble quartic & Jensen counterexamples...", flush=True)
     parity = independent_numpy_rhs_14_parity()
 
-    # 1A-1. Uniform periodic cylinder with active breakup: O(dt^2) energy conservation
     g_u = e19.build_3d_geom(4, 4, 8, M_c=M_C_DEF, mode="closed", x_stretch=1.0)
     dn_u = (0.5 * g_u["Rm"] * g_u["deta_c"][-1])[:, None]
     bth_u = np.zeros((4, 4, 9), dtype=np.uint8); bsz_u = np.zeros((4, 4, 10), dtype=np.uint8)
@@ -847,30 +840,30 @@ def run_exp1_verification() -> dict:
     _, Q_c, L_vap, _ = pd_energy_params(sp_brk)
     k_u = PolydisperseCKernel(4, 4, 8, "periodic_bump", "base", False, False, False, False, False, False, [], False, False, 0, 0,
                               M_C_DEF, 0.0, 0.0, 0.0, sp_brk, Q_c, L_vap, 1e30, TAU_INJ_DEF, P_BAR, float(np.sum(g_u["dA_in"])),
-                              0.25, 0.0, 1e30, g_u, dn_u, np.full((4, 8), P_BAR), bth_u, bsz_u, None, None)
-    def make_uQ():
-        P = np.zeros((14, 4, 4, 8), dtype=np.float64)
-        P[0] = 1.1; P[1] = 0.65; P[4] = 0.90; P[5] = 0.12
-        P[6] = 0.28; P[7] = 0.15; P[10] = 0.08; P[11] = 0.40
-        return to_Q14(P, g_u)
-    dt_study = []
-    for dt_f in (0.004, 0.002, 0.001):
-        Q = make_uQ()
-        i0 = np.array(conserved_invariants_14(Q, g_u, sp_brk), dtype=np.float64)
-        mc = np.zeros(3); msp = 1e9; cof = np.zeros(2); cbm = 0.0; pbr = 0.0; dts = 0.0
-        _, _, _, msp, cbm, pbr, _ = k_u.advance_block(Q, M_C_DEF, 0.0, 0.20, dt_f, 400, None, False, i0, mc, msp, cof, cbm, pbr, dts)
-        dt_study.append({"dt": dt_f, "mass_err": float(mc[0]), "energy_err": float(mc[2]), "cum_brk_mass": float(cbm)})
-    k_u.close()
-    dt_ratios = [dt_study[0]["energy_err"] / dt_study[1]["energy_err"], dt_study[1]["energy_err"] / dt_study[2]["energy_err"]]
+                              0.25, 0.0, 1e30, g_u, dn_u, np.full((4, 8), P_BAR), bth_u, bsz_u, None, None, limiter_id=0)
+    def run_dt_seq(rf_init: float):
+        runs = []
+        for dt_f in (0.004, 0.002, 0.001):
+            P = np.zeros((14, 4, 4, 8), dtype=np.float64)
+            P[0] = 1.1; P[1] = 0.65; P[4] = 0.90; P[5] = 0.12
+            P[6] = 0.28; P[7] = 0.15; P[10] = rf_init; P[11] = 0.40 if rf_init > 0.0 else 0.0
+            Q = to_Q14(P, g_u)
+            i0 = np.array(conserved_invariants_14(Q, g_u, sp_brk), dtype=np.float64)
+            mc = np.zeros(3); msp = 1e9; cof = np.zeros(2); cbm = 0.0; pbr = 0.0; dts = 0.0
+            _, _, _, msp, cbm, pbr, _ = k_u.advance_block(Q, M_C_DEF, 0.0, 0.20, dt_f, 400, None, False, i0, mc, msp, cof, cbm, pbr, dts)
+            runs.append({"dt": dt_f, "mass_err": float(mc[0]), "energy_err": float(mc[2]), "cum_brk_mass": float(cbm)})
+        return {"runs": runs, "energy_err_ratios": [runs[0]["energy_err"] / runs[1]["energy_err"], runs[1]["energy_err"] / runs[2]["energy_err"]]}
 
-    # 1A-2. Closed wavy-bell conservation (active drag + vap + rxn + breakup)
+    dt_populated = run_dt_seq(0.08)
+    dt_empty_fine = run_dt_seq(0.0)
+    k_u.close()
+
     wavy = simulate_3d_pd_ns(
         nx=10, nr=6, nth=12, mode="periodic_bump", x_stretch=1.0, Re=np.inf, outer_wall_noslip=False,
         sp_override=dict(kv_c=0.35, kv_f=1.2, tau_c=2.0, tau_f=0.3, k_brk=20.0, s_crit=0.05),
         init_type="wavy_random", A0=0.0, t_end=1.0, dt_samp=0.5, cfl=0.22,
     )
 
-    # 1A-3. Rigid-body rotation viscous torque (nr = 8, 16, 32, 64)
     mu = 1.0 / RE_DEF; k_th = CP * mu / PR; D_v = mu / SC
     rigid_rot = {}
     for nr_t in (8, 16, 32, 64):
@@ -880,10 +873,10 @@ def run_exp1_verification() -> dict:
         sp0 = dict(PD_DEF); sp0.update(kv_c=0.0, kv_f=0.0, Arxn=0.0, k_brk=0.0, tau_c=0.0, tau_f=0.0)
         kv_k = PolydisperseCKernel(4, nr_t, 16, "closed", "quiescent", False, False, False, False, False, False, [], False, False, 0, 0,
                                    M_C_DEF, mu, k_th, D_v, sp0, Q_c, L_vap, 1e30, TAU_INJ_DEF, P_BAR, float(np.sum(gt["dA_in"])),
-                                   0.25, 0.0, 1e30, gt, dnt, np.full((nr_t, 16), P_BAR), bt, bs, None, None)
+                                   0.25, 0.0, 1e30, gt, dnt, np.full((nr_t, 16), P_BAR), bt, bs, None, None, limiter_id=0)
         ki_k = PolydisperseCKernel(4, nr_t, 16, "closed", "quiescent", False, False, False, False, False, False, [], False, False, 0, 0,
                                    M_C_DEF, 0.0, 0.0, 0.0, sp0, Q_c, L_vap, 1e30, TAU_INJ_DEF, P_BAR, float(np.sum(gt["dA_in"])),
-                                   0.25, 0.0, 1e30, gt, dnt, np.full((nr_t, 16), P_BAR), bt, bs, None, None)
+                                   0.25, 0.0, 1e30, gt, dnt, np.full((nr_t, 16), P_BAR), bt, bs, None, None, limiter_id=0)
         Pt = np.zeros((14, 4, nr_t, 16), dtype=np.float64)
         Pt[0] = 1.0; Pt[3] = 0.5 * gt["r_bar"]; Pt[4] = P_BAR
         Qt = to_Q14(Pt, gt)
@@ -892,10 +885,29 @@ def run_exp1_verification() -> dict:
         kv_k.close(); ki_k.close()
         rigid_rot[f"nr{nr_t}"] = float(np.max(np.abs(rv[3] - ri[3]) / np.broadcast_to(gt["V"], (4, nr_t, 16))))
 
-    # 1B. Exact 2-Bin Polydisperse Marble Quartic 3D Benchmark (1T & 1R, Z_tot=0.35)
-    # Pair A: tau_c=5.0, tau_f=0.20; Pair B (SMD Fallacy): tau_c=5.0, tau_f=0.05 vs tau_SMD=0.1653
-    marble_jobs = []
-    marble_meta = {}
+    # Jensen counterexamples (both bins on a single convex tail of |alpha(ln tau)| -> SMD UNDERpredicts damping!)
+    jensen_ce = {}
+    for lbl, tc, tf in [("straddle_5_005", 5.0, 0.05), ("hi_20_2", 20.0, 2.0), ("hi_50_5", 50.0, 5.0),
+                        ("lo_05_005", 0.5, 0.05), ("lo_002_0002", 0.02, 0.002)]:
+        tsmd = float((1.0 / (0.5 / np.sqrt(tc) + 0.5 / np.sqrt(tf))) ** 2)
+        abi, _ = marble_quartic_root(S11, 0.175, tc, 0.175, tf, 1.0)
+        asmd, _ = marble_quartic_root(S11, 0.35, tsmd, 0.0, tsmd, 1.0)
+        jensen_ce[lbl] = {"tau_c": tc, "tau_f": tf, "tau_smd": tsmd, "a_bi": abi, "a_smd": asmd, "ratio_smd_over_bi": float(asmd / abi)}
+
+    # Exact quartic predictions at chamber loading Z_ch = 0.137 (for M1 deconfounding comparison)
+    quartic_Zch = {}
+    for mname, k_ac in [("1T", S11), ("1R", S02)]:
+        Z = 0.137
+        quartic_Zch[mname] = {
+            "bi50": marble_quartic_root(k_ac, 0.5*Z, TAU_BROAD_C, 0.5*Z, TAU_BROAD_F, 1.0)[0],
+            "smd":  marble_quartic_root(k_ac, Z, TAU_SMD_50, 0.0, TAU_SMD_50, 1.0)[0],
+            "mm":   marble_quartic_root(k_ac, Z, TAU_MM_50, 0.0, TAU_MM_50, 1.0)[0],
+            "coarse": marble_quartic_root(k_ac, Z, TAU_BROAD_C, 0.0, TAU_BROAD_C, 1.0)[0],
+            "mono055": marble_quartic_root(k_ac, Z, 0.55, 0.0, 0.55, 1.0)[0],
+        }
+
+    # 1B: 3D Closed-Cylinder Marble Quartic Benchmark (Z=0.35, nr=20 + nr=14/28 convergence)
+    marble_jobs, marble_meta = [], {}
     for mode_name, init_t, k_ac in [("1T", "stand_1T", S11), ("1R", "1R", S02)]:
         cases = [
             ("clean", 0.0, 0.0, 5.0, 0.20, 20, 40),
@@ -948,14 +960,14 @@ def run_exp1_verification() -> dict:
         v["da_drag_num"] = float(v["a_num"] - a0)
         v["err_da_drag"] = float(abs(v["da_drag_num"] - v["a_exact"]))
 
-    print(f"  1A parity: red10={parity['red10_max_diff_0_9']:.2e}, src14_np={parity['source_14eq_numpy_rel_err']:.2e}, "
-          f"O(dt^2)={dt_ratios[0]:.2f}x/{dt_ratios[1]:.2f}x, rigid_nr64={rigid_rot['nr64']:.2e}", flush=True)
-    print(f"  1B Marble 1T bi(5,0.05) vs SMD(0.165): bi da={marble_res['1T_bi_5_005']['da_drag_num']:+.5f} (ex {marble_res['1T_bi_5_005']['a_exact']:+.5f}) | "
-          f"SMD da={marble_res['1T_smd_0165']['da_drag_num']:+.5f} (ex {marble_res['1T_smd_0165']['a_exact']:+.5f})", flush=True)
+    print(f"  1A parity: red10={parity['red10_max_diff_0_9']:.2e}, src14={parity['source_14eq_numpy_rel_err']:.2e}, "
+          f"O(dt^2) rf=0.08: {dt_populated['energy_err_ratios'][0]:.2f}x/{dt_populated['energy_err_ratios'][1]:.2f}x, "
+          f"rf=0: {dt_empty_fine['energy_err_ratios'][0]:.2f}x/{dt_empty_fine['energy_err_ratios'][1]:.2f}x", flush=True)
     return {
         "parity": parity,
-        "uniform_breakup_dt": {"runs": dt_study, "energy_err_ratios": dt_ratios},
-        "closed_wavy": {
+        "uniform_breakup_dt_populated": dt_populated,
+        "uniform_breakup_dt_empty_fine": dt_empty_fine,
+        "periodic_wavy_duct": {
             "max_cons_mass": wavy["max_cons_mass"],
             "max_cons_ang": wavy["max_cons_ang"],
             "max_cons_energy": wavy["max_cons_energy"],
@@ -963,12 +975,14 @@ def run_exp1_verification() -> dict:
             "cum_brk_mass": wavy["cum_brk_mass"],
         },
         "rigid_rotation_visc_torque": rigid_rot,
+        "jensen_counterexamples_1T": jensen_ce,
+        "quartic_Zch_0137": quartic_Zch,
         "marble_quartic": marble_res,
     }
 
 
 def main():
-    t_start_all = time.perf_counter()
+    t_start = time.perf_counter()
     load_c_polydisperse_lib()
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -976,89 +990,114 @@ def main():
     exp1 = run_exp1_verification()
 
     # ------------------------------------------------------------------
-    # Build ALL Axisymmetric Bases in parallel (fast: ~20s total!)
+    # Build ALL Matched Axisymmetric Bases in parallel (global-dt RK2)
     # ------------------------------------------------------------------
-    print("[Bases] Relaxing matched global-dt axisymmetric polydisperse bases...", flush=True)
+    print("[Bases] Relaxing matched global-dt axisymmetric bases (hot reacting + cold frozen-chemistry + minmod)...", flush=True)
     base_specs = {}
-    def add_base(tag, nx, sp_ov):
-        base_specs[tag] = dict(tag=tag, nx=nx, nr=14, x_stretch=1.5, Re=RE_DEF, outer_wall_noslip=True, sp_override=sp_ov)
+    def add_base(tag, nx, sp_ov, limiter_id=0):
+        base_specs[tag] = dict(tag=tag, nx=nx, nr=14, x_stretch=1.5, Re=RE_DEF,
+                               outer_wall_noslip=True, sp_override=sp_ov, limiter_id=limiter_id)
 
-    # Exp 2 Pair I (tau_c=5.0, tau_f=0.55, equal kv=0.35) & Pair II (broad bimodal tau_c=5.0, tau_f=0.05 vs SMD=0.1653 & MM=2.525)
-    for fc in (0.0, 0.25, 0.50, 0.75, 1.0):
-        add_base(f"p1_fc{int(fc*100)}_32", 32, dict(f_c_in=fc, tau_c=5.0, tau_f=0.55, kv_c=0.35, kv_f=0.35))
+    # Cold frozen-chemistry 48xs bases (M1 deconfounding: kv=Arxn=0, Y_l_in=0.25926 -> Z_in=0.35, Theta=1.0 -> c_g=1.0!)
+    Y_Z35 = 0.35 / 1.35
+    cold_common = dict(Theta=1.0, kv_c=0.0, kv_f=0.0, Arxn=0.0, k_brk=0.0, beta_u_c=0.0, beta_u_f=0.0)
+    add_base("cold_clean_48",  48, cold_common | dict(Y_l_in=0.0,   f_c_in=1.0, tau_c=5.0, tau_f=0.05))
+    add_base("cold_bi50_48",   48, cold_common | dict(Y_l_in=Y_Z35, f_c_in=0.5, tau_c=TAU_BROAD_C, tau_f=TAU_BROAD_F))
+    add_base("cold_smd_48",    48, cold_common | dict(Y_l_in=Y_Z35, f_c_in=1.0, tau_c=TAU_SMD_50,  tau_f=TAU_SMD_50))
+    add_base("cold_mm_48",     48, cold_common | dict(Y_l_in=Y_Z35, f_c_in=1.0, tau_c=TAU_MM_50,   tau_f=TAU_MM_50))
+    add_base("cold_coarse_48", 48, cold_common | dict(Y_l_in=Y_Z35, f_c_in=1.0, tau_c=TAU_BROAD_C, tau_f=TAU_BROAD_C))
+
+    # Hot reacting Exp 2 bases (Pair I on 48xs; Pair II on 32xs, 48xs, 64xs)
     for fc in (0.0, 0.50, 1.0):
         add_base(f"p1_fc{int(fc*100)}_48", 48, dict(f_c_in=fc, tau_c=5.0, tau_f=0.55, kv_c=0.35, kv_f=0.35))
     for nx_g in (32, 48, 64):
         add_base(f"p2_bi50_{nx_g}", nx_g, dict(f_c_in=0.50, tau_c=TAU_BROAD_C, tau_f=TAU_BROAD_F, kv_c=0.35, kv_f=0.35))
-        add_base(f"p2_smd_{nx_g}", nx_g, dict(f_c_in=1.00, tau_c=TAU_SMD_50, tau_f=TAU_SMD_50, kv_c=0.35, kv_f=0.35))
-        add_base(f"p2_mm_{nx_g}", nx_g, dict(f_c_in=1.00, tau_c=TAU_MM_50, tau_f=TAU_MM_50, kv_c=0.35, kv_f=0.35))
+        add_base(f"p2_smd_{nx_g}",  nx_g, dict(f_c_in=1.00, tau_c=TAU_SMD_50,  tau_f=TAU_SMD_50,  kv_c=0.35, kv_f=0.35))
         add_base(f"p2_c100_{nx_g}", nx_g, dict(f_c_in=1.00, tau_c=TAU_BROAD_C, tau_f=TAU_BROAD_F, kv_c=0.35, kv_f=0.35))
+    add_base("p2_mm_48", 48, dict(f_c_in=1.00, tau_c=TAU_MM_50, tau_f=TAU_MM_50, kv_c=0.35, kv_f=0.35))
 
-    # Exp 3 & Exp 4 exact re-based equilibria (f_c=0.90, tau_c=5.0, kv_c=0.35, s_crit=0.08)
+    # Exp 3 & Exp 4 exact re-based equilibria (including d^2-law consistent pairs & minmod!)
     e3_sp_defs = {
-        "nobrk_bu0":   dict(f_c_in=0.90, tau_c=5.0, tau_f=0.55, kv_c=0.35, kv_f=0.35, beta_u_c=0.0,  beta_u_f=0.0,  k_brk=0.0,   s_crit=0.08),
-        "nobrk_bu15":  dict(f_c_in=0.90, tau_c=5.0, tau_f=0.55, kv_c=0.35, kv_f=0.35, beta_u_c=15.0, beta_u_f=15.0, k_brk=0.0,   s_crit=0.08),
-        "drag_bu0":    dict(f_c_in=0.90, tau_c=5.0, tau_f=0.55, kv_c=0.35, kv_f=0.35, beta_u_c=0.0,  beta_u_f=0.0,  k_brk=120.0, s_crit=0.08),
-        "drag_bu15":   dict(f_c_in=0.90, tau_c=5.0, tau_f=0.55, kv_c=0.35, kv_f=0.35, beta_u_c=15.0, beta_u_f=15.0, k_brk=120.0, s_crit=0.08),
-        "cross_bu0":   dict(f_c_in=0.90, tau_c=5.0, tau_f=0.55, kv_c=0.35, kv_f=1.05, beta_u_c=0.0,  beta_u_f=0.0,  k_brk=120.0, s_crit=0.08),
-        "cross_bu15":  dict(f_c_in=0.90, tau_c=5.0, tau_f=0.55, kv_c=0.35, kv_f=1.05, beta_u_c=15.0, beta_u_f=15.0, k_brk=120.0, s_crit=0.08),
-        "burst60_bu0": dict(f_c_in=0.90, tau_c=5.0, tau_f=0.05, kv_c=0.35, kv_f=2.80, beta_u_c=0.0,  beta_u_f=0.0,  k_brk=60.0,  s_crit=0.08),
-        "burst_bu0":   dict(f_c_in=0.90, tau_c=5.0, tau_f=0.05, kv_c=0.35, kv_f=2.80, beta_u_c=0.0,  beta_u_f=0.0,  k_brk=120.0, s_crit=0.08),
-        "burst_bu15":  dict(f_c_in=0.90, tau_c=5.0, tau_f=0.05, kv_c=0.35, kv_f=2.80, beta_u_c=15.0, beta_u_f=15.0, k_brk=120.0, s_crit=0.08),
+        "nobrk_bu0":    dict(f_c_in=0.90, tau_c=5.0, tau_f=0.55, kv_c=0.35, kv_f=0.35,              beta_u_c=0.0,  beta_u_f=0.0,  k_brk=0.0,   s_crit=0.08),
+        "nobrk_bu15":   dict(f_c_in=0.90, tau_c=5.0, tau_f=0.55, kv_c=0.35, kv_f=0.35,              beta_u_c=15.0, beta_u_f=15.0, k_brk=0.0,   s_crit=0.08),
+        "drag_ab_bu0":  dict(f_c_in=0.90, tau_c=5.0, tau_f=0.55, kv_c=0.35, kv_f=0.35,              beta_u_c=0.0,  beta_u_f=0.0,  k_brk=120.0, s_crit=0.08),
+        "drag_ab_bu15": dict(f_c_in=0.90, tau_c=5.0, tau_f=0.55, kv_c=0.35, kv_f=0.35,              beta_u_c=15.0, beta_u_f=15.0, k_brk=120.0, s_crit=0.08),
+        "d2_t055_bu0":  dict(f_c_in=0.90, tau_c=5.0, tau_f=0.55, kv_c=0.35, kv_f=0.35*(5.0/0.55),   beta_u_c=0.0,  beta_u_f=0.0,  k_brk=120.0, s_crit=0.08),
+        "d2_t005_bu0":  dict(f_c_in=0.90, tau_c=5.0, tau_f=0.05, kv_c=0.35, kv_f=0.35*(5.0/0.05),   beta_u_c=0.0,  beta_u_f=0.0,  k_brk=120.0, s_crit=0.08),
+        "burst_bu0":    dict(f_c_in=0.90, tau_c=5.0, tau_f=0.05, kv_c=0.35, kv_f=2.80,              beta_u_c=0.0,  beta_u_f=0.0,  k_brk=120.0, s_crit=0.08),
+        "burst_bu15":   dict(f_c_in=0.90, tau_c=5.0, tau_f=0.05, kv_c=0.35, kv_f=2.80,              beta_u_c=15.0, beta_u_f=15.0, k_brk=120.0, s_crit=0.08),
     }
     for name, sp_ov in e3_sp_defs.items():
-        add_base(f"e3_{name}_48", 48, sp_ov)
-    add_base("e3_burst_bu15_32", 32, e3_sp_defs["burst_bu15"])
+        add_base(f"e3_{name}_48", 48, sp_ov, limiter_id=0)
+    add_base("e3_nobrk_bu0_48_mm", 48, e3_sp_defs["nobrk_bu0"], limiter_id=1)
+    add_base("e3_burst_bu0_48_mm", 48, e3_sp_defs["burst_bu0"], limiter_id=1)
+    add_base("e3_burst_bu0_32",    32, e3_sp_defs["burst_bu0"], limiter_id=0)
+    add_base("e3_burst_bu0_64",    64, e3_sp_defs["burst_bu0"], limiter_id=0)
+    add_base("e3_burst_bu15_32",   32, e3_sp_defs["burst_bu15"], limiter_id=0)
 
     base_meta = {}
     with ProcessPoolExecutor(max_workers=10) as ex:
         for tag, b in ex.map(_run_base, list(base_specs.values())):
             base_meta[tag] = {k: v for k, v in b.items() if k != "P_axi"}
-    print(f"  Relaxed {len(base_meta)} bases (max rhs={max(v['rhs_max'] for v in base_meta.values()):.2e}, "
-          f"max ch s_we={max(v['s_we_ch_max'] for v in base_meta.values()):.4f}).", flush=True)
+    print(f"  Relaxed {len(base_meta)} bases.", flush=True)
 
     # ------------------------------------------------------------------
-    # Queue ALL 3D Simulations (Exp 2 + Exp 3 + Exp 4) in ONE pool,
-    # HEAVIEST FIRST (64xs -> 48xs t=55 -> 48xs t=32 -> 32xs) so all
-    # 8 Performance + 2 Efficiency cores stay 100% saturated!
+    # Queue ALL 51 Hardened 3D Simulations (HEAVIEST FIRST across 10 workers!)
     # ------------------------------------------------------------------
     cav_tp = e20.make_triband_tp(1.75, 3.50, w1L=2.09, beta_tot=0.05, nonlinear=True)
-    jobs: list[tuple[int, str, dict, dict]] = []  # (priority_desc, tag, kw, base_kw)
+    jobs: list[tuple[int, str, dict, dict]] = []
 
     def add_job(prio: int, tag: str, base_tag: str, **kw):
         bs = base_specs[base_tag]
         kw_full = dict(nx=bs["nx"], nr=14, nth=40, mode="bell_smooth", x_stretch=1.5, Re=RE_DEF,
-                       outer_wall_noslip=True, sp_override=bs["sp_override"])
+                       outer_wall_noslip=True, sp_override=bs["sp_override"], limiter_id=bs["limiter_id"])
         kw_full.update(kw)
         jobs.append((prio, tag, kw_full, bs))
 
-    # --- Priority 100: 64xs Linear Convergence of the SMD Acoustic-Damping Fallacy (3 runs) ---
-    add_job(100, "e2_64_bi50_1T", "p2_bi50_64", init_type="spin_1T", A0=1e-4, t_end=30.0, dt_samp=0.20)
-    add_job(100, "e2_64_smd_1T",  "p2_smd_64",  init_type="spin_1T", A0=1e-4, t_end=30.0, dt_samp=0.20)
-    add_job(100, "e2_64_c100_1T", "p2_c100_64", init_type="spin_1T", A0=1e-4, t_end=30.0, dt_samp=0.20)
-
-    # --- Priority 90: Exp 3 Weber Secondary Breakup Paradox on 48xs (t=55, 13 runs!) ---
-    for name in ("nobrk_bu0", "nobrk_bu15", "drag_bu0", "drag_bu15",
-                 "cross_bu0", "cross_bu15", "burst60_bu0", "burst_bu0", "burst_bu15"):
-        add_job(90, f"e3_bare_{name}_48", f"e3_{name}_48",
-                init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25)
-
-    # Controlled 48xs stress tests under worst-case Regime B Atomization-Burst (A0=0.08 & A0=0.14!)
-    add_job(88, "e3_ctrl_burst_bu0_A08_48",  "e3_burst_bu0_48",  init_type="spin_1T", A0=0.08, t_end=45.0, dt_samp=0.25,
+    # Priority 100 (heaviest ~55-65 min): M5 A0=0.14 t=110, M4 4x t=100, C1 64xs burst t=55, M6 3x 48xs stoch t=70
+    add_job(100, "e3_ctrl_burst_bu15_A14_48", "e3_burst_bu15_48", init_type="spin_1T", A0=0.14, t_end=110.0, dt_samp=0.25,
             n_baffles=5, cav_spec=cav_tp, feed_psi=0.25)
-    add_job(88, "e3_ctrl_burst_bu15_A08_48", "e3_burst_bu15_48", init_type="spin_1T", A0=0.08, t_end=45.0, dt_samp=0.25,
-            n_baffles=5, cav_spec=cav_tp, feed_psi=0.25)
-    add_job(88, "e3_ctrl_burst_bu15_A14_48", "e3_burst_bu15_48", init_type="spin_1T", A0=0.14, t_end=45.0, dt_samp=0.25,
-            n_baffles=5, cav_spec=cav_tp, feed_psi=0.25)
+    add_job(99,  "e3_bare_nobrk_bu0_48",      "e3_nobrk_bu0_48",    init_type="spin_1T", A0=0.08, t_end=100.0, dt_samp=0.25)
+    add_job(99,  "e3_bare_drag_ab_bu0_48",    "e3_drag_ab_bu0_48",  init_type="spin_1T", A0=0.08, t_end=100.0, dt_samp=0.25)
+    add_job(99,  "e3_bare_nobrk_bu15_48",     "e3_nobrk_bu15_48",   init_type="spin_1T", A0=0.08, t_end=100.0, dt_samp=0.25)
+    add_job(99,  "e3_bare_drag_ab_bu15_48",   "e3_drag_ab_bu15_48", init_type="spin_1T", A0=0.08, t_end=100.0, dt_samp=0.25)
+    add_job(98,  "e3_bare_burst_bu0_64",      "e3_burst_bu0_64",    init_type="spin_1T", A0=0.08, t_end=55.0,  dt_samp=0.25)
+    for sd in (11, 22, 33):
+        add_job(97, f"e4_48_s0040_seed{sd}", "e3_burst_bu15_48", init_type="steady_mean", A0=0.0, t_end=70.0, dt_samp=0.25,
+                n_baffles=5, cav_spec=cav_tp, feed_psi=0.25, noise_spec=dict(sigma=0.0040, seed=sd))
 
-    # --- Priority 80: Exp 4 48xs Stochastic Turbulence Audit under Regime B (2 runs, t=35) ---
-    add_job(80, "e4_48_s0020_seed11", "e3_burst_bu15_48", init_type="steady_mean", A0=0.0, t_end=35.0, dt_samp=0.25,
+    # Priority 90 (~30-40 min): C2 d^2-law pairs, C1 minmod 48xs, Exp 3 Regime B + controlled A0=0.08, 64xs linear, M2 nth=60
+    add_job(90, "e3_bare_d2_t055_bu0_48",    "e3_d2_t055_bu0_48",  init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25)
+    add_job(90, "e3_bare_d2_t005_bu0_48",    "e3_d2_t005_bu0_48",  init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25)
+    add_job(90, "e3_bare_burst_bu0_48",      "e3_burst_bu0_48",    init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25)
+    add_job(90, "e3_bare_burst_bu15_48",     "e3_burst_bu15_48",   init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25)
+    add_job(89, "e3_bare_nobrk_bu0_48_mm",   "e3_nobrk_bu0_48_mm", init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25)
+    add_job(89, "e3_bare_burst_bu0_48_mm",   "e3_burst_bu0_48_mm", init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25)
+    add_job(88, "e3_ctrl_burst_bu0_A08_48",  "e3_burst_bu0_48",    init_type="spin_1T", A0=0.08, t_end=45.0, dt_samp=0.25,
+            n_baffles=5, cav_spec=cav_tp, feed_psi=0.25)
+    add_job(88, "e3_ctrl_burst_bu15_A08_48", "e3_burst_bu15_48",   init_type="spin_1T", A0=0.08, t_end=45.0, dt_samp=0.25,
+            n_baffles=5, cav_spec=cav_tp, feed_psi=0.25)
+    add_job(87, "e2_64_bi50_1T",             "p2_bi50_64",         init_type="spin_1T", A0=1e-4, t_end=30.0, dt_samp=0.20)
+    add_job(87, "e2_64_smd_1T",              "p2_smd_64",          init_type="spin_1T", A0=1e-4, t_end=30.0, dt_samp=0.20)
+    add_job(87, "e2_64_c100_1T",             "p2_c100_64",         init_type="spin_1T", A0=1e-4, t_end=30.0, dt_samp=0.20)
+    add_job(86, "e2_48_nth60_bi50_1T",       "p2_bi50_48",         nth=60, init_type="spin_1T", A0=1e-4, t_end=32.0, dt_samp=0.20)
+    add_job(86, "e2_48_nth60_smd_1T",        "p2_smd_48",          nth=60, init_type="spin_1T", A0=1e-4, t_end=32.0, dt_samp=0.20)
+
+    # Priority 75 (~15-20 min): 48xs stochastic s=0.0020, 48xs coupled-path dt-invariance (m8!), 48xs hot linear & cavities
+    add_job(75, "e4_48_s0020_seed11", "e3_burst_bu15_48", init_type="steady_mean", A0=0.0, t_end=35.0, dt_samp=0.25,
             n_baffles=5, cav_spec=cav_tp, feed_psi=0.25, noise_spec=dict(sigma=0.0020, seed=11))
-    add_job(80, "e4_48_s0040_seed11", "e3_burst_bu15_48", init_type="steady_mean", A0=0.0, t_end=35.0, dt_samp=0.25,
-            n_baffles=5, cav_spec=cav_tp, feed_psi=0.25, noise_spec=dict(sigma=0.0040, seed=11))
+    # Coupled-path Brownian dt-invariance on converged 48xs base near CFL (dt_f=2.0e-4 vs dt_c=4.0e-4, t=8.0)
+    dt_f_cp = 2.0e-4
+    n_f_cp = int(round(8.0 / dt_f_cp))
+    rng_cp = np.random.default_rng(777)
+    dW_f = np.sqrt(dt_f_cp) * rng_cp.standard_normal((n_f_cp, 6))
+    dW_c = dW_f.reshape(-1, 2, 6).sum(axis=1)
+    add_job(74, "e4_cp48_fine",   "e3_burst_bu15_48", init_type="steady_mean", A0=0.0, t_end=8.0, dt_samp=0.20,
+            fixed_dt=dt_f_cp, n_baffles=5, cav_spec=cav_tp, feed_psi=0.25, noise_spec=dict(sigma=0.0025, dW_seq=dW_f))
+    add_job(74, "e4_cp48_coarse", "e3_burst_bu15_48", init_type="steady_mean", A0=0.0, t_end=8.0, dt_samp=0.20,
+            fixed_dt=2.0*dt_f_cp, n_baffles=5, cav_spec=cav_tp, feed_psi=0.25, noise_spec=dict(sigma=0.0025, dW_seq=dW_c))
 
-    # --- Priority 70: Exp 2 48xs Linear Polydispersity, SMD Fallacy & Matched A0=0 Cavity Damping (12 runs, t=32) ---
-    add_job(70, "e2_48_eq_drift", "p2_bi50_48", init_type="steady_mean", A0=0.0, t_end=32.0, dt_samp=0.20, track_open_budget=True)
+    add_job(70, "e2_48_eq_drift",    "p2_bi50_48",  init_type="steady_mean", A0=0.0, t_end=32.0, dt_samp=0.20, track_open_budget=True)
     add_job(70, "e2_48_p1_fc0_1T",   "p1_fc0_48",   init_type="spin_1T", A0=1e-4, t_end=32.0, dt_samp=0.20)
     add_job(70, "e2_48_p1_fc50_1T",  "p1_fc50_48",  init_type="spin_1T", A0=1e-4, t_end=32.0, dt_samp=0.20)
     add_job(70, "e2_48_p1_fc100_1T", "p1_fc100_48", init_type="spin_1T", A0=1e-4, t_end=32.0, dt_samp=0.20)
@@ -1067,7 +1106,6 @@ def main():
     add_job(70, "e2_48_mm_1T",       "p2_mm_48",    init_type="spin_1T", A0=1e-4, t_end=32.0, dt_samp=0.20)
     add_job(70, "e2_48_bi50_1R",     "p2_bi50_48",  init_type="1R",      A0=1e-4, t_end=32.0, dt_samp=0.20)
     add_job(70, "e2_48_smd_1R",      "p2_smd_48",   init_type="1R",      A0=1e-4, t_end=32.0, dt_samp=0.20)
-    # Matched A0=0 baffled reference + baffled cavity linear damping on 48xs (bimodal 50/50)
     add_job(70, "e2_48_cav_ref0",    "p2_bi50_48",  init_type="steady_mean", A0=0.0, t_end=32.0, dt_samp=0.20,
             n_baffles=5, cav_spec=cav_tp, feed_psi=0.25)
     add_job(70, "e2_48_cav_1T",      "p2_bi50_48",  init_type="spin_1T", A0=1e-4, t_end=32.0, dt_samp=0.20,
@@ -1075,38 +1113,27 @@ def main():
     add_job(70, "e2_48_cav_1R",      "p2_bi50_48",  init_type="1R",      A0=1e-4, t_end=32.0, dt_samp=0.20,
             n_baffles=5, cav_spec=cav_tp, feed_psi=0.25)
 
-    # --- Priority 50: Exp 2 32xs Full f_c Sweep + SMD Fallacy + Exp 3/4 32xs Runs (16 runs, fast!) ---
-    for fc in (0.0, 0.25, 0.50, 0.75, 1.0):
-        add_job(50, f"e2_32_p1_fc{int(fc*100)}_1T", f"p1_fc{int(fc*100)}_32", init_type="spin_1T", A0=1e-4, t_end=32.0, dt_samp=0.20)
-    add_job(50, "e2_32_bi50_1T", "p2_bi50_32", init_type="spin_1T", A0=1e-4, t_end=32.0, dt_samp=0.20)
-    add_job(50, "e2_32_smd_1T",  "p2_smd_32",  init_type="spin_1T", A0=1e-4, t_end=32.0, dt_samp=0.20)
-    add_job(50, "e2_32_mm_1T",   "p2_mm_32",   init_type="spin_1T", A0=1e-4, t_end=32.0, dt_samp=0.20)
-    add_job(50, "e2_32_bi50_1R", "p2_bi50_32", init_type="1R",      A0=1e-4, t_end=32.0, dt_samp=0.20)
-    add_job(50, "e2_32_smd_1R",  "p2_smd_32",  init_type="1R",      A0=1e-4, t_end=32.0, dt_samp=0.20)
+    # Priority 60 (~10-12 min): Cold frozen-chemistry 48xs 3D smooth-bell deconfounded SMD Fallacy (M1!)
+    for lbl in ("clean", "bi50", "smd", "mm", "coarse"):
+        add_job(60, f"e2_cold48_{lbl}_1T", f"cold_{lbl}_48", init_type="spin_1T", A0=1e-4, t_end=24.0, dt_samp=0.20)
+    for lbl in ("clean", "bi50", "smd", "coarse"):
+        add_job(60, f"e2_cold48_{lbl}_1R", f"cold_{lbl}_48", init_type="1R",      A0=1e-4, t_end=24.0, dt_samp=0.20)
 
-    # 32xs Exp 3 controlled comparison + Exp 4 3-seed stochastic + sigma=0.0040 + coupled-path Brownian dt-invariance
-    add_job(45, "e3_ctrl_burst_bu15_A14_32", "e3_burst_bu15_32", init_type="spin_1T", A0=0.14, t_end=45.0, dt_samp=0.25,
+    # Priority 40 (~6-10 min): 32xs grid checks (Exp 2 32xs, C1 32xs burst, Exp 3 ctrl A14 32xs, Exp 4 32xs floor & seeds)
+    add_job(45, "e3_bare_burst_bu0_32",       "e3_burst_bu0_32",  init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25)
+    add_job(45, "e3_ctrl_burst_bu15_A14_32",  "e3_burst_bu15_32", init_type="spin_1T", A0=0.14, t_end=45.0, dt_samp=0.25,
+            n_baffles=5, cav_spec=cav_tp, feed_psi=0.25)
+    add_job(42, "e2_32_bi50_1T",              "p2_bi50_32",       init_type="spin_1T", A0=1e-4, t_end=32.0, dt_samp=0.20)
+    add_job(42, "e2_32_smd_1T",               "p2_smd_32",        init_type="spin_1T", A0=1e-4, t_end=32.0, dt_samp=0.20)
+    add_job(42, "e2_32_c100_1T",              "p2_c100_32",       init_type="spin_1T", A0=1e-4, t_end=32.0, dt_samp=0.20)
+    add_job(40, "e4_32_floor_nonoise",        "e3_burst_bu15_32", init_type="steady_mean", A0=0.0, t_end=35.0, dt_samp=0.25,
             n_baffles=5, cav_spec=cav_tp, feed_psi=0.25)
     for sd in (11, 22, 33):
-        add_job(40, f"e4_32_s0020_seed{sd}", "e3_burst_bu15_32", init_type="steady_mean", A0=0.0, t_end=35.0, dt_samp=0.25,
+        add_job(40, f"e4_32_s0020_seed{sd}",  "e3_burst_bu15_32", init_type="steady_mean", A0=0.0, t_end=35.0, dt_samp=0.25,
                 n_baffles=5, cav_spec=cav_tp, feed_psi=0.25, noise_spec=dict(sigma=0.0020, seed=sd))
-    add_job(40, "e4_32_s0040_seed11", "e3_burst_bu15_32", init_type="steady_mean", A0=0.0, t_end=35.0, dt_samp=0.25,
-            n_baffles=5, cav_spec=cav_tp, feed_psi=0.25, noise_spec=dict(sigma=0.0040, seed=11))
 
-    # Coupled-path Brownian dt-invariance (dt_f=2e-4 vs dt_c=4e-4, t=8.0 on 32xs with active Regime B breakup)
-    dt_f_cp = 2.0e-4
-    n_f_cp = int(round(8.0 / dt_f_cp))
-    rng_cp = np.random.default_rng(777)
-    dW_f = np.sqrt(dt_f_cp) * rng_cp.standard_normal((n_f_cp, 6))
-    dW_c = dW_f.reshape(-1, 2, 6).sum(axis=1)
-    add_job(35, "e4_cp_fine",   "e3_burst_bu15_32", init_type="steady_mean", A0=0.0, t_end=8.0, dt_samp=0.20,
-            fixed_dt=dt_f_cp, n_baffles=5, cav_spec=cav_tp, feed_psi=0.25, noise_spec=dict(sigma=0.0025, dW_seq=dW_f))
-    add_job(35, "e4_cp_coarse", "e3_burst_bu15_32", init_type="steady_mean", A0=0.0, t_end=8.0, dt_samp=0.20,
-            fixed_dt=2.0*dt_f_cp, n_baffles=5, cav_spec=cav_tp, feed_psi=0.25, noise_spec=dict(sigma=0.0025, dW_seq=dW_c))
-
-    # Sort descending by priority so heaviest 64xs & 48xs runs launch immediately!
     jobs.sort(key=lambda x: -x[0])
-    print(f"[Runner] Dispatching {len(jobs)} 3D simulations across 10 workers (heaviest first)...", flush=True)
+    print(f"[Runner] Dispatching {len(jobs)} hardened 3D simulations across 10 workers (heaviest first)...", flush=True)
 
     sims: dict[str, dict] = {}
     t_pool = time.perf_counter()
@@ -1118,11 +1145,11 @@ def main():
             sims[tag] = res
             done_cnt += 1
             print(f"  [{done_cnt:2d}/{len(jobs)}] {tag:28s}: p_end={res['p_rms_end']*100:5.2f}%, "
-                  f"p_max={res['p_max_peak']:4.2f}, brk={res['brk_frac_of_inj']*100:5.1f}%, "
-                  f"wall={res['wall_s']:5.1f}s (elapsed {time.perf_counter()-t_pool:5.0f}s)", flush=True)
+                  f"p_max={res['p_max_peak']:4.2f}, brk={res['brk_frac_of_inj']*100:5.1f}% "
+                  f"(elapsed {time.perf_counter()-t_pool:5.0f}s)", flush=True)
 
     # ------------------------------------------------------------------
-    # Post-Process Exp 2: Linear Fits, 3-Grid Richardson, & Cavity Damping
+    # Post-Process Exp 2: Cold Deconfounded Bell + Hot Reacting + GCI Band + Cavities
     # ------------------------------------------------------------------
     def fit_linear_mode(r: dict, mode_kind: str, ref_r: dict | None = None, t_lo: float = 8.0, t_hi: float = 30.0) -> dict:
         ts = r["ts"]
@@ -1134,8 +1161,8 @@ def main():
             a_env = float(np.polyfit(ts[m], np.log(np.maximum(amp[m], 1e-14)), 1)[0])
             a_cos, w_cos, r2 = fit_damped_cos(ts[m], c[m])
             a_pk = fit_sliding_peak_decay(ts, c, t_lo, t_hi)
-            att_32 = float(amp[0] / max(amp[-1], 1e-14))
-            return {"alpha": a_env, "alpha_cos": a_cos, "alpha_pk": a_pk, "omega": w_cos, "r2": r2, "att_32": att_32}
+            return {"alpha_env": a_env, "alpha_cos": a_cos, "alpha_pk": a_pk, "omega": w_cos, "r2": r2,
+                    "att_end": float(amp[0] / max(amp[-1], 1e-14))}
         else:
             sig = r["c1R"] - (ref_r["c1R"] if ref_r is not None else 0.0)
             m = (ts >= t_lo) & (ts <= t_hi)
@@ -1143,17 +1170,22 @@ def main():
             a_pk = fit_sliding_peak_decay(ts, sig, t_lo, t_hi)
             pk0 = float(np.max(np.abs(sig[ts <= 3.0])))
             pk1 = float(np.max(np.abs(sig[ts >= t_hi - 3.0])))
-            return {"alpha": a_cos, "alpha_pk": a_pk, "omega": w_cos, "r2": r2, "att_32": float(pk0 / max(pk1, 1e-14))}
+            return {"alpha_cos": a_cos, "alpha_pk": a_pk, "omega": w_cos, "r2": r2,
+                    "att_end": float(pk0 / max(pk1, 1e-14))}
 
-    exp2_32_p1 = {f"fc{int(fc*100)}": fit_linear_mode(sims[f"e2_32_p1_fc{int(fc*100)}_1T"], "1T") for fc in (0.0, 0.25, 0.50, 0.75, 1.0)}
+    cold_1T = {lbl: fit_linear_mode(sims[f"e2_cold48_{lbl}_1T"], "1T", t_lo=6.0, t_hi=22.0) for lbl in ("clean", "bi50", "smd", "mm", "coarse")}
+    for lbl in ("bi50", "smd", "mm", "coarse"):
+        cold_1T[lbl]["da_drag"] = float(cold_1T[lbl]["alpha_env"] - cold_1T["clean"]["alpha_env"])
+    cold_1R = {lbl: fit_linear_mode(sims[f"e2_cold48_{lbl}_1R"], "1R", t_lo=5.0, t_hi=20.0) for lbl in ("clean", "bi50", "smd", "coarse")}
+    for lbl in ("bi50", "smd", "coarse"):
+        cold_1R[lbl]["da_drag"] = float(cold_1R[lbl]["alpha_cos"] - cold_1R["clean"]["alpha_cos"])
+
     exp2_48_p1 = {f"fc{int(fc*100)}": fit_linear_mode(sims[f"e2_48_p1_fc{int(fc*100)}_1T"], "1T") for fc in (0.0, 0.50, 1.0)}
-    exp2_smd = {
+    exp2_hot = {
         "g32": {
             "bi50_1T": fit_linear_mode(sims["e2_32_bi50_1T"], "1T"),
             "smd_1T":  fit_linear_mode(sims["e2_32_smd_1T"],  "1T"),
-            "mm_1T":   fit_linear_mode(sims["e2_32_mm_1T"],   "1T"),
-            "bi50_1R": fit_linear_mode(sims["e2_32_bi50_1R"], "1R"),
-            "smd_1R":  fit_linear_mode(sims["e2_32_smd_1R"],  "1R"),
+            "c100_1T": fit_linear_mode(sims["e2_32_c100_1T"], "1T"),
         },
         "g48": {
             "bi50_1T": fit_linear_mode(sims["e2_48_bi50_1T"], "1T"),
@@ -1162,6 +1194,10 @@ def main():
             "bi50_1R": fit_linear_mode(sims["e2_48_bi50_1R"], "1R"),
             "smd_1R":  fit_linear_mode(sims["e2_48_smd_1R"],  "1R"),
         },
+        "g48_nth60": {
+            "bi50_1T": fit_linear_mode(sims["e2_48_nth60_bi50_1T"], "1T"),
+            "smd_1T":  fit_linear_mode(sims["e2_48_nth60_smd_1T"],  "1T"),
+        },
         "g64": {
             "bi50_1T": fit_linear_mode(sims["e2_64_bi50_1T"], "1T", t_hi=28.0),
             "smd_1T":  fit_linear_mode(sims["e2_64_smd_1T"],  "1T", t_hi=28.0),
@@ -1169,30 +1205,24 @@ def main():
         },
     }
 
-    # 3-grid Richardson extrapolation (32 -> 48 -> 64) for bi50_1T, smd_1T, and c100_1T
-    def richardson_3grid(a32, a48, a64):
-        # Grid spacing h proportional to 1/nx: h1=1/32, h2=1/48, h3=1/64
-        # Fit a(h) = a_inf + C * h^p if monotonic, else report p=2 extrapolation from 48->64
-        d12 = a48 - a32
-        d23 = a64 - a48
-        if d12 * d23 > 0 and abs(d23) > 1e-9:
-            # Solve (h1^p - h2^p)/(h2^p - h3^p) = d12/d23 numerically
-            r_tgt = d12 / d23
-            ps = np.linspace(0.2, 4.0, 381)
-            h1, h2, h3 = 1.0 / 32.0, 1.0 / 48.0, 1.0 / 64.0
-            vals = (h1**ps - h2**ps) / (h2**ps - h3**ps)
-            p_obs = float(ps[np.argmin(np.abs(vals - r_tgt))])
-            a_inf = float(a64 + (a64 - a48) / ((4.0 / 3.0) ** p_obs - 1.0))
-        else:
-            p_obs = 2.0
-            a_inf = float(a64 + (a64 - a48) / ((4.0 / 3.0) ** 2 - 1.0))
-        return {"a32": a32, "a48": a48, "a64": a64, "p_obs": p_obs, "a_inf": a_inf}
+    # Common-order axial GCI band (Roache F_s=1.25, common p=1.80, axial-only refinement with fixed nr=14, nth=40)
+    def axial_gci_band(a32, a48, a64, p_common=1.80):
+        r = 64.0 / 48.0
+        gci_64 = float(1.25 * abs(a64 - a48) / (r ** p_common - 1.0))
+        return {
+            "a32": a32, "a48": a48, "a64": a64,
+            "delta_48_to_64": float(a64 - a48),
+            "p_common": p_common,
+            "gci_64_halfwidth": gci_64,
+            "gci_64_band": [float(a64 - gci_64), float(a64 + gci_64)],
+        }
 
-    rich_bi50 = richardson_3grid(exp2_smd["g32"]["bi50_1T"]["alpha"], exp2_smd["g48"]["bi50_1T"]["alpha"], exp2_smd["g64"]["bi50_1T"]["alpha"])
-    rich_smd  = richardson_3grid(exp2_smd["g32"]["smd_1T"]["alpha"],  exp2_smd["g48"]["smd_1T"]["alpha"],  exp2_smd["g64"]["smd_1T"]["alpha"])
-    rich_c100 = richardson_3grid(exp2_32_p1["fc100"]["alpha"],        exp2_48_p1["fc100"]["alpha"],        exp2_smd["g64"]["c100_1T"]["alpha"])
+    gci_1T = {
+        "bi50": axial_gci_band(exp2_hot["g32"]["bi50_1T"]["alpha_env"], exp2_hot["g48"]["bi50_1T"]["alpha_env"], exp2_hot["g64"]["bi50_1T"]["alpha_env"]),
+        "smd":  axial_gci_band(exp2_hot["g32"]["smd_1T"]["alpha_env"],  exp2_hot["g48"]["smd_1T"]["alpha_env"],  exp2_hot["g64"]["smd_1T"]["alpha_env"]),
+        "c100": axial_gci_band(exp2_hot["g32"]["c100_1T"]["alpha_env"], exp2_48_p1["fc100"]["alpha_env"],        exp2_hot["g64"]["c100_1T"]["alpha_env"]),
+    }
 
-    # Matched A0=0 floor-subtracted cavity damping on 48xs
     cav_48 = {
         "ref0_p_rms_end": sims["e2_48_cav_ref0"]["p_rms_end"],
         "1T_sub": fit_linear_mode(sims["e2_48_cav_1T"], "1T", ref_r=sims["e2_48_cav_ref0"], t_lo=4.0, t_hi=24.0),
@@ -1200,65 +1230,138 @@ def main():
     }
 
     # ------------------------------------------------------------------
-    # Post-Process Exp 3: Weber Secondary Breakup Paradox
+    # Post-Process Exp 3: Windowed Metrics, t=55 & t=100 Slices, t=110 Quench
     # ------------------------------------------------------------------
-    def summarize_nl(r: dict) -> dict:
+    def summarize_window(r: dict, t_cut: float | None = None, win_lo: float = 45.0, win_hi: float = 55.0) -> dict:
+        ts = r["ts"]
+        pr = r["p_rms"] * 100.0
+        if t_cut is not None:
+            mc = ts <= t_cut + 1e-9
+            ts_c, pr_c = ts[mc], pr[mc]
+            pmax_c = float(np.max(r["p_max"][mc]))
+            Tmax_c = float(np.max(r["T_max"][mc]))
+            sl_c = float(np.max(r["slip_we"][mc & (ts >= 1.0)])) if np.any(mc & (ts >= 1.0)) else float(np.max(r["slip_we"][mc]))
+            brk_c = float(r["brk_cum"][mc][-1])
+            brk_f = float(brk_c / max(r["inj_coarse_rate"] * ts_c[-1], 1e-12) * 100.0)
+            ff_max = float(np.max(r["fine_frac"][mc]) * 100.0)
+            ff_end = float(r["fine_frac"][mc][-1] * 100.0)
+        else:
+            ts_c, pr_c = ts, pr
+            pmax_c = r["p_max_peak"]
+            Tmax_c = r["T_max_peak"]
+            sl_c = r["slip_we_peak_dyn"]
+            brk_c = r["cum_brk_mass"]
+            brk_f = r["brk_frac_of_inj"] * 100.0
+            ff_max = r["fine_frac_max"] * 100.0
+            ff_end = r["fine_frac_end"] * 100.0
+        mw = (ts_c >= win_lo - 1e-9) & (ts_c <= win_hi + 1e-9)
+        pr_w = pr_c[mw] if np.any(mw) else pr_c[-5:]
+        ts_w = ts_c[mw] if np.any(mw) else ts_c[-5:]
+        slope_ln = float(np.polyfit(ts_w, np.log(np.maximum(pr_w, 1e-8)), 1)[0]) if len(ts_w) >= 3 else 0.0
         return {
-            "p_rms_end_pct": r["p_rms_end"] * 100.0,
-            "p_rms_max_pct": r["p_rms_max"] * 100.0,
-            "p_rms_late_pct": r["p_rms_late_mean"] * 100.0,
-            "p_max_over_pbar": r["p_max_peak"],
-            "T_max_over_Tb": r["T_max_peak"],
-            "slip_we_peak_dyn": r["slip_we_peak_dyn"],
-            "cum_brk_mass": r["cum_brk_mass"],
-            "brk_frac_of_inj_pct": r["brk_frac_of_inj"] * 100.0,
-            "peak_brk_rate": r["peak_brk_rate"],
-            "fine_frac_max_pct": r["fine_frac_max"] * 100.0,
-            "fine_frac_end_pct": r["fine_frac_end"] * 100.0,
-            "wall_s": r["wall_s"],
+            "t_eval": float(ts_c[-1]),
+            "p_rms_end_pct": float(pr_c[-1]),
+            "p_rms_max_pct": float(np.max(pr_c)),
+            "win_lo": float(win_lo), "win_hi": float(win_hi),
+            "win_mean_pct": float(np.mean(pr_w)),
+            "win_min_pct": float(np.min(pr_w)),
+            "win_max_pct": float(np.max(pr_w)),
+            "win_std_pct": float(np.std(pr_w)),
+            "slope_ln_p": slope_ln,
+            "p_max_over_pbar": pmax_c,
+            "T_max_over_Tb": Tmax_c,
+            "slip_we_peak_dyn": sl_c,
+            "cum_brk_mass": brk_c,
+            "brk_frac_of_inj_pct": brk_f,
+            "fine_frac_max_pct": ff_max,
+            "fine_frac_end_pct": ff_end,
+        }
+
+    # Windowed progression for A0=0.14 t=110
+    r_a14 = sims["e3_ctrl_burst_bu15_A14_48"]
+    a14_windows = {}
+    for w_lo, w_hi in [(35.0, 45.0), (50.0, 65.0), (65.0, 85.0), (90.0, 110.0)]:
+        m = (r_a14["ts"] >= w_lo) & (r_a14["ts"] <= w_hi)
+        prw = r_a14["p_rms"][m] * 100.0
+        a14_windows[f"t{int(w_lo)}_{int(w_hi)}"] = {
+            "mean_pct": float(np.mean(prw)), "min_pct": float(np.min(prw)), "max_pct": float(np.max(prw))
         }
 
     exp3 = {
-        "bare_48xs": {name: summarize_nl(sims[f"e3_bare_{name}_48"]) for name in e3_sp_defs},
-        "controlled": {
-            "burst_bu0_A08_48":  summarize_nl(sims["e3_ctrl_burst_bu0_A08_48"]),
-            "burst_bu15_A08_48": summarize_nl(sims["e3_ctrl_burst_bu15_A08_48"]),
-            "burst_bu15_A14_48": summarize_nl(sims["e3_ctrl_burst_bu15_A14_48"]),
-            "burst_bu15_A14_32": summarize_nl(sims["e3_ctrl_burst_bu15_A14_32"]),
+        "limiter_grid_C1_t55": {
+            "bare_48_vl_nobrk":  summarize_window(sims["e3_bare_nobrk_bu0_48"],    t_cut=55.0, win_lo=45.0, win_hi=55.0) | {"base_xf": base_meta["e3_nobrk_bu0_48"]["x_f"]},
+            "bare_48_vl_burst":  summarize_window(sims["e3_bare_burst_bu0_48"],    t_cut=55.0, win_lo=45.0, win_hi=55.0) | {"base_xf": base_meta["e3_burst_bu0_48"]["x_f"]},
+            "bare_48_mm_nobrk":  summarize_window(sims["e3_bare_nobrk_bu0_48_mm"], t_cut=55.0, win_lo=45.0, win_hi=55.0) | {"base_xf": base_meta["e3_nobrk_bu0_48_mm"]["x_f"]},
+            "bare_48_mm_burst":  summarize_window(sims["e3_bare_burst_bu0_48_mm"], t_cut=55.0, win_lo=45.0, win_hi=55.0) | {"base_xf": base_meta["e3_burst_bu0_48_mm"]["x_f"]},
+            "bare_32_vl_burst":  summarize_window(sims["e3_bare_burst_bu0_32"],    t_cut=55.0, win_lo=45.0, win_hi=55.0) | {"base_xf": base_meta["e3_burst_bu0_32"]["x_f"]},
+            "bare_64_vl_burst":  summarize_window(sims["e3_bare_burst_bu0_64"],    t_cut=55.0, win_lo=45.0, win_hi=55.0) | {"base_xf": base_meta["e3_burst_bu0_64"]["x_f"]},
+        },
+        "d2_law_C2_t55": {
+            "nobrk_bu0":   summarize_window(sims["e3_bare_nobrk_bu0_48"],   t_cut=55.0, win_lo=45.0, win_hi=55.0),
+            "drag_ab_bu0": summarize_window(sims["e3_bare_drag_ab_bu0_48"], t_cut=55.0, win_lo=45.0, win_hi=55.0),
+            "d2_t055_bu0": summarize_window(sims["e3_bare_d2_t055_bu0_48"], t_cut=55.0, win_lo=45.0, win_hi=55.0),
+            "d2_t005_bu0": summarize_window(sims["e3_bare_d2_t005_bu0_48"], t_cut=55.0, win_lo=45.0, win_hi=55.0),
+            "burst_bu0":   summarize_window(sims["e3_bare_burst_bu0_48"],   t_cut=55.0, win_lo=45.0, win_hi=55.0),
+            "burst_bu15":  summarize_window(sims["e3_bare_burst_bu15_48"],  t_cut=55.0, win_lo=45.0, win_hi=55.0),
+        },
+        "long_horizon_M4_t100": {
+            "nobrk_bu0_t100":   summarize_window(sims["e3_bare_nobrk_bu0_48"],    win_lo=80.0, win_hi=100.0),
+            "drag_ab_bu0_t100": summarize_window(sims["e3_bare_drag_ab_bu0_48"],  win_lo=80.0, win_hi=100.0),
+            "nobrk_bu15_t100":  summarize_window(sims["e3_bare_nobrk_bu15_48"],   win_lo=80.0, win_hi=100.0),
+            "drag_ab_bu15_t100":summarize_window(sims["e3_bare_drag_ab_bu15_48"], win_lo=80.0, win_hi=100.0),
+        },
+        "controlled_M5": {
+            "burst_bu0_A08_48":  summarize_window(sims["e3_ctrl_burst_bu0_A08_48"],  win_lo=35.0, win_hi=45.0),
+            "burst_bu15_A08_48": summarize_window(sims["e3_ctrl_burst_bu15_A08_48"], win_lo=35.0, win_hi=45.0),
+            "burst_bu15_A14_48_t45":  summarize_window(r_a14, t_cut=45.0,  win_lo=35.0, win_hi=45.0),
+            "burst_bu15_A14_48_t110": summarize_window(r_a14, t_cut=110.0, win_lo=90.0, win_hi=110.0) | {"windows": a14_windows},
+            "burst_bu15_A14_32": summarize_window(sims["e3_ctrl_burst_bu15_A14_32"], win_lo=35.0, win_hi=45.0),
         },
     }
+    # Windowed bare-to-controlled ratios (honest M5 reporting!)
+    exp3["controlled_M5"]["ratio_bu0_A08_win"] = float(exp3["d2_law_C2_t55"]["burst_bu0"]["win_mean_pct"] / max(exp3["controlled_M5"]["burst_bu0_A08_48"]["win_mean_pct"], 1e-12))
+    exp3["controlled_M5"]["ratio_bu15_A08_win"] = float(exp3["d2_law_C2_t55"]["burst_bu15"]["win_mean_pct"] / max(exp3["controlled_M5"]["burst_bu15_A08_48"]["win_mean_pct"], 1e-12))
 
     # ------------------------------------------------------------------
-    # Post-Process Exp 4: Coupled-Path Brownian dt-Invariance & Stochastic
+    # Post-Process Exp 4: 48xs Coupled-Path & 3-Seed t=70 Stochastic Audit
     # ------------------------------------------------------------------
-    pf = sims["e4_cp_fine"]["p_rms"]
-    pc = sims["e4_cp_coarse"]["p_rms"]
+    pf = sims["e4_cp48_fine"]["p_rms"]
+    pc = sims["e4_cp48_coarse"]["p_rms"]
     cp_l2 = float(np.sqrt(np.mean((pf - pc) ** 2)) / max(float(np.sqrt(np.mean(pf ** 2))), 1e-12))
     cp_end = float(abs(pf[-1] - pc[-1]) / max(float(pf[-1]), 1e-12))
+
+    def summarize_stoch_t70(r: dict) -> dict:
+        ts = r["ts"]; pr = r["p_rms"] * 100.0
+        wins = {}
+        for lo, hi in [(15.0, 35.0), (35.0, 55.0), (55.0, 70.0)]:
+            m = (ts >= lo) & (ts <= hi)
+            if np.any(m):
+                wins[f"t{int(lo)}_{int(hi)}_mean_pct"] = float(np.mean(pr[m]))
+        return summarize_window(r, win_lo=50.0, win_hi=70.0) | wins | {"p_rms_p99_pct": r["p_rms_p99"] * 100.0}
+
     exp4 = {
-        "coupled_path": {
+        "coupled_path_48xs": {
             "dt_fine": dt_f_cp, "dt_coarse": 2.0 * dt_f_cp,
             "rel_L2_p_rms": cp_l2, "rel_end_p_rms": cp_end,
             "fine_p_rms_end_pct": float(pf[-1] * 100.0),
             "coarse_p_rms_end_pct": float(pc[-1] * 100.0),
-            "fine_brk_frac_pct": sims["e4_cp_fine"]["brk_frac_of_inj"] * 100.0,
-            "coarse_brk_frac_pct": sims["e4_cp_coarse"]["brk_frac_of_inj"] * 100.0,
+            "fine_brk_frac_pct": sims["e4_cp48_fine"]["brk_frac_of_inj"] * 100.0,
+            "coarse_brk_frac_pct": sims["e4_cp48_coarse"]["brk_frac_of_inj"] * 100.0,
         },
-        "g32_s0020_seeds": {f"seed{sd}": summarize_nl(sims[f"e4_32_s0020_seed{sd}"]) | {"p_rms_p99_pct": sims[f"e4_32_s0020_seed{sd}"]["p_rms_p99"] * 100.0}
+        "g32_floor_nonoise": summarize_window(sims["e4_32_floor_nonoise"], win_lo=17.5, win_hi=35.0),
+        "g32_s0020_seeds": {f"seed{sd}": summarize_window(sims[f"e4_32_s0020_seed{sd}"], win_lo=17.5, win_hi=35.0) | {"p_rms_p99_pct": sims[f"e4_32_s0020_seed{sd}"]["p_rms_p99"] * 100.0}
                             for sd in (11, 22, 33)},
-        "g32_s0040_seed11": summarize_nl(sims["e4_32_s0040_seed11"]) | {"p_rms_p99_pct": sims["e4_32_s0040_seed11"]["p_rms_p99"] * 100.0},
-        "g48_s0020_seed11": summarize_nl(sims["e4_48_s0020_seed11"]) | {"p_rms_p99_pct": sims["e4_48_s0020_seed11"]["p_rms_p99"] * 100.0},
-        "g48_s0040_seed11": summarize_nl(sims["e4_48_s0040_seed11"]) | {"p_rms_p99_pct": sims["e4_48_s0040_seed11"]["p_rms_p99"] * 100.0},
+        "g48_s0020_seed11": summarize_window(sims["e4_48_s0020_seed11"], win_lo=17.5, win_hi=35.0) | {"p_rms_p99_pct": sims["e4_48_s0020_seed11"]["p_rms_p99"] * 100.0},
+        "g48_s0040_t70_seeds": {f"seed{sd}": summarize_stoch_t70(sims[f"e4_48_s0040_seed{sd}"]) for sd in (11, 22, 33)},
     }
 
     # ------------------------------------------------------------------
-    # Save JSON Metrics (strictly finite!)
+    # Save Deterministic Bit-Identical JSON (m7a: zero wall_s fields!)
     # ------------------------------------------------------------------
     metrics = {
         "entry": "021",
-        "title": "Polydisperse Multi-Bin Euler-Euler Spray, the Sauter Mean Diameter Acoustic-Damping Fallacy, and Weber-Number Secondary Acoustic Droplet Breakup",
-        "params": {"PD_DEF": PD_DEF, "TAU_SMD_50": TAU_SMD_50, "TAU_MM_50": TAU_MM_50},
-        "total_wall_s": float(time.perf_counter() - t_start_all),
+        "title": "Polydisperse Multi-Bin Euler-Euler Spray, Deconfounded SMD Acoustic-Damping Fallacy, and Limiter-/d^2-Law-Audited Weber Secondary Breakup",
+        "params": {"PD_DEF": PD_DEF, "TAU_SMD_50": TAU_SMD_50, "TAU_MM_50": TAU_MM_50, "kernel_sha": get_kernel_sha()},
         "exp1": exp1,
         "bases": base_meta,
         "exp2": {
@@ -1267,136 +1370,139 @@ def main():
                 "open_mass_err": sims["e2_48_eq_drift"]["open_mass_err"],
                 "open_E_err": sims["e2_48_eq_drift"]["open_E_err"],
             },
-            "pair1_32xs": exp2_32_p1,
+            "cold_bell_48xs_1T": cold_1T,
+            "cold_bell_48xs_1R": cold_1R,
             "pair1_48xs": exp2_48_p1,
-            "smd_fallacy": exp2_smd,
-            "richardson_1T": {"bi50": rich_bi50, "smd": rich_smd, "c100": rich_c100},
+            "hot_reacting": exp2_hot,
+            "axial_gci_1T": gci_1T,
             "cavities_48xs": cav_48,
         },
         "exp3": exp3,
         "exp4": exp4,
     }
-    json_str = json.dumps(metrics, indent=2, allow_nan=False)
-    (OUT_DIR / "exp021_metrics.json").write_text(json_str)
-    print(f"[Metrics] Saved {OUT_DIR / 'exp021_metrics.json'} (allow_nan=False OK!)", flush=True)
+    (OUT_DIR / "exp021_metrics.json").write_text(json.dumps(metrics, indent=2, allow_nan=False) + "\n")
+    print(f"[Metrics] Saved deterministic {OUT_DIR / 'exp021_metrics.json'} (allow_nan=False, zero wall_s OK!)", flush=True)
 
     # ------------------------------------------------------------------
-    # Generate 3 Publication-Quality Figures (clean titles, no backticks!)
+    # Generate 3 Hardened Publication Figures (zero backticks, clean titles!)
     # ------------------------------------------------------------------
     plt.rcParams.update({"font.size": 10, "axes.grid": True, "grid.alpha": 0.28})
 
-    # Figure 1: Exact Polydisperse Marble Quartic & Sauter Mean Diameter Acoustic-Damping Fallacy
+    # Figure 1: Deconfounded SMD Fallacy (Jensen Straddling vs Counterexamples, Cold 48xs Bell, Hot Flame-Shift Confound)
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.8), dpi=160)
-    # Panel A: Analytical Marble quartic damping vs tau_d (Jensen inequality visual)
     ax = axes[0]
-    taus = np.logspace(-2, 1.3, 200)
-    a_mono_1T = [-e20.marble_cubic_root(S11, 0.35, t)[0] for t in taus]
-    a_mono_1R = [-e20.marble_cubic_root(S02, 0.35, t)[0] for t in taus]
-    ax.semilogx(taus, a_mono_1T, "b-", lw=2.2, label="Mono 1T (Z=0.35)")
-    ax.semilogx(taus, a_mono_1R, "r--", lw=2.0, label="Mono 1R (Z=0.35)")
-    _, _ = ax.axvline(TAU_BROAD_F, color="gray", ls=":", lw=1.2), ax.axvline(TAU_BROAD_C, color="gray", ls=":", lw=1.2)
-    a_bi_1T = -marble_quartic_root(S11, 0.175, TAU_BROAD_C, 0.175, TAU_BROAD_F)[0]
-    a_smd_1T = -marble_quartic_root(S11, 0.35, TAU_SMD_50, 0.0, TAU_SMD_50)[0]
-    a_bi_1R = -marble_quartic_root(S02, 0.175, TAU_BROAD_C, 0.175, TAU_BROAD_F)[0]
-    a_smd_1R = -marble_quartic_root(S02, 0.35, TAU_SMD_50, 0.0, TAU_SMD_50)[0]
-    ax.scatter([TAU_SMD_50], [a_smd_1T], color="navy", s=65, zorder=5, label=f"SMD 1T ({a_smd_1T:.3f})")
-    ax.scatter([TAU_SMD_50], [a_bi_1T], color="cyan", edgecolor="navy", s=75, marker="D", zorder=6, label=f"True Bimodal 1T ({a_bi_1T:.3f})")
-    ax.scatter([TAU_SMD_50], [a_smd_1R], color="darkred", s=65, zorder=5, label=f"SMD 1R ({a_smd_1R:.3f})")
-    ax.scatter([TAU_SMD_50], [a_bi_1R], color="orange", edgecolor="darkred", s=75, marker="D", zorder=6, label=f"True Bimodal 1R ({a_bi_1R:.3f})")
-    ax.annotate("", xy=(TAU_SMD_50, a_smd_1R), xytext=(TAU_SMD_50, a_bi_1R),
-                arrowprops=dict(arrowstyle="<->", color="darkred", lw=1.5))
-    ax.text(TAU_SMD_50 * 1.25, 0.5 * (a_bi_1R + a_smd_1R), "3.4x false\nSMD damping", color="darkred", fontsize=8.5, fontweight="bold")
+    taus = np.logspace(-2.8, 1.8, 220)
+    a_m1T = [-e20.marble_cubic_root(S11, 0.35, t)[0] for t in taus]
+    a_m1R = [-e20.marble_cubic_root(S02, 0.35, t)[0] for t in taus]
+    ax.semilogx(taus, a_m1T, "b-", lw=2.2, label="Mono 1T (Z=0.35)")
+    ax.semilogx(taus, a_m1R, "r--", lw=1.9, label="Mono 1R (Z=0.35)")
+    a_bi1T = -exp1["jensen_counterexamples_1T"]["straddle_5_005"]["a_bi"]
+    a_sm1T = -exp1["jensen_counterexamples_1T"]["straddle_5_005"]["a_smd"]
+    a_ce_bi = -exp1["jensen_counterexamples_1T"]["hi_20_2"]["a_bi"]
+    a_ce_sm = -exp1["jensen_counterexamples_1T"]["hi_20_2"]["a_smd"]
+    t_ce_sm = exp1["jensen_counterexamples_1T"]["hi_20_2"]["tau_smd"]
+    ax.scatter([TAU_SMD_50], [a_sm1T], color="navy", s=65, zorder=5, label=f"Straddle SMD (2.07x)")
+    ax.scatter([TAU_SMD_50], [a_bi1T], color="cyan", edgecolor="navy", s=70, marker="D", zorder=6, label="Straddle Bimodal (5/.05)")
+    ax.scatter([t_ce_sm], [a_ce_sm], color="darkgreen", s=60, zorder=5, label="Tail SMD (0.83x under!)")
+    ax.scatter([t_ce_sm], [a_ce_bi], color="lime", edgecolor="darkgreen", s=65, marker="D", zorder=6, label="Tail Bimodal (20/2)")
     ax.set_xlabel(r"Stokes Time $\tau_d$")
-    ax.set_ylabel(r"Marble Drag Attenuation $-\alpha_{\mathrm{drag}}$")
-    ax.set_title("A. Jensen Inequality: SMD Damping Fallacy")
-    ax.legend(fontsize=7.5, loc="upper right")
+    ax.set_ylabel(r"Marble Attenuation $-\alpha_{\mathrm{drag}}$")
+    ax.set_title("A. Peak-Straddling vs Tail Counterexample")
+    ax.legend(fontsize=7.3, loc="upper right")
 
-    # Panel B: 3D Closed-Cylinder Quartic Verification (Num vs Exact)
     ax = axes[1]
-    labels_b = ["1T\nMono 5", "1T\nBi(5,.2)", "1T\nBi(5,.05)", "1T\nSMD", "1R\nBi(5,.05)", "1R\nSMD"]
-    keys_b = ["1T_mono_c5", "1T_bi_5_02", "1T_bi_5_005", "1T_smd_0165", "1R_bi_5_005", "1R_smd_0165"]
-    ex_v = [-exp1["marble_quartic"][k]["a_exact"] for k in keys_b]
-    nu_v = [-exp1["marble_quartic"][k]["da_drag_num"] for k in keys_b]
-    x_b = np.arange(len(labels_b))
-    ax.bar(x_b - 0.18, ex_v, 0.34, color="#2b5c8f", label="Exact Quartic")
-    ax.bar(x_b + 0.18, nu_v, 0.34, color="#e68a00", label="3D C99 Solver")
-    ax.set_xticks(x_b); ax.set_xticklabels(labels_b, fontsize=8)
+    lbls_c = ["1T\nBi", "1T\nSMD", "1T\nMM", "1T\nCoarse", "1R\nBi", "1R\nSMD", "1R\nCoarse"]
+    ex_c = [
+        -marble_quartic_root(S11, 0.175, TAU_BROAD_C, 0.175, TAU_BROAD_F)[0],
+        -marble_quartic_root(S11, 0.35, TAU_SMD_50, 0.0, TAU_SMD_50)[0],
+        -marble_quartic_root(S11, 0.35, TAU_MM_50, 0.0, TAU_MM_50)[0],
+        -marble_quartic_root(S11, 0.35, TAU_BROAD_C, 0.0, TAU_BROAD_C)[0],
+        -marble_quartic_root(S02, 0.175, TAU_BROAD_C, 0.175, TAU_BROAD_F)[0],
+        -marble_quartic_root(S02, 0.35, TAU_SMD_50, 0.0, TAU_SMD_50)[0],
+        -marble_quartic_root(S02, 0.35, TAU_BROAD_C, 0.0, TAU_BROAD_C)[0],
+    ]
+    nu_c = [
+        -cold_1T["bi50"]["da_drag"], -cold_1T["smd"]["da_drag"], -cold_1T["mm"]["da_drag"], -cold_1T["coarse"]["da_drag"],
+        -cold_1R["bi50"]["da_drag"], -cold_1R["smd"]["da_drag"], -cold_1R["coarse"]["da_drag"],
+    ]
+    xb = np.arange(len(lbls_c))
+    ax.bar(xb - 0.18, ex_c, 0.34, color="#2b5c8f", label="Exact Quartic (Z=0.35)")
+    ax.bar(xb + 0.18, nu_c, 0.34, color="#e68a00", label="Cold 48xs Bell PDE")
+    ax.set_xticks(xb); ax.set_xticklabels(lbls_c, fontsize=7.8)
     ax.set_ylabel(r"Drag Damping $-\Delta\alpha_{\mathrm{drag}}$")
-    ax.set_title("B. 3D Verification vs Exact Marble Quartic")
-    ax.legend(fontsize=8.5)
+    ax.set_title("B. Cold 48xs Bell: Pure Marble Drag")
+    ax.legend(fontsize=8)
 
-    # Panel C: 3D Reacting Bell 3-Grid Convergence (32xs -> 48xs -> 64xs -> Rich.)
     ax = axes[2]
-    hs = [1.0/32.0, 1.0/48.0, 1.0/64.0, 0.0]
-    ax.plot(hs[:3], [rich_bi50["a32"], rich_bi50["a48"], rich_bi50["a64"]], "o-", color="#d62728", lw=2.2, label="True Bimodal (5.0 / 0.05)")
-    ax.plot(hs[:3], [rich_smd["a32"],  rich_smd["a48"],  rich_smd["a64"]],  "s-", color="#1f77b4", lw=2.2, label=r"SMD Surrogate ($\tau$=0.165)")
-    ax.plot(hs[:3], [rich_c100["a32"], rich_c100["a48"], rich_c100["a64"]], "^--", color="#7f7f7f", lw=1.8, label=r"Pure Coarse ($\tau$=5.0)")
-    ax.scatter([0.0], [rich_bi50["a_inf"]], color="#d62728", marker="*", s=130, zorder=6)
-    ax.scatter([0.0], [rich_smd["a_inf"]],  color="#1f77b4", marker="*", s=130, zorder=6)
-    ax.scatter([0.0], [rich_c100["a_inf"]], color="#7f7f7f", marker="*", s=110, zorder=6)
+    hs = [1.0/32.0, 1.0/48.0, 1.0/64.0]
+    ax.plot(hs, [gci_1T["bi50"]["a32"], gci_1T["bi50"]["a48"], gci_1T["bi50"]["a64"]], "o-", color="#d62728", lw=2.1, label="Hot Bimodal (5 / .05)")
+    ax.plot(hs, [gci_1T["smd"]["a32"],  gci_1T["smd"]["a48"],  gci_1T["smd"]["a64"]],  "s-", color="#1f77b4", lw=2.1, label="Hot SMD (0.165)")
+    ax.plot(hs, [gci_1T["c100"]["a32"], gci_1T["c100"]["a48"], gci_1T["c100"]["a64"]], "^--", color="#7f7f7f", lw=1.8, label="Hot Coarse (5.0)")
+    ax.errorbar([1.0/64.0 - 0.0012], [gci_1T["bi50"]["a64"]], yerr=[gci_1T["bi50"]["gci_64_halfwidth"]], fmt="none", ecolor="#d62728", capsize=4, lw=1.6)
+    ax.errorbar([1.0/64.0 + 0.0012], [gci_1T["smd"]["a64"]],  yerr=[gci_1T["smd"]["gci_64_halfwidth"]],  fmt="none", ecolor="#1f77b4", capsize=4, lw=1.6)
+    ax.scatter([1.0/48.0], [exp2_hot["g48_nth60"]["bi50_1T"]["alpha_env"]], color="#d62728", marker="x", s=55, zorder=6, label=r"48xs $n_\theta=60$ (bi, SMD)")
+    ax.scatter([1.0/48.0], [exp2_hot["g48_nth60"]["smd_1T"]["alpha_env"]],  color="#1f77b4", marker="x", s=55, zorder=6)
     ax.axhline(0.0, color="k", ls="--", lw=1.0)
-    ax.set_xticks([0.0, 1/64, 1/48, 1/32]); ax.set_xticklabels([r"$\infty$ (Rich)", "64xs", "48xs", "32xs"])
+    ax.set_xticks([1/64, 1/48, 1/32]); ax.set_xticklabels(["64xs (+GCI)", "48xs", "32xs"])
     ax.set_xlabel("Axial Grid Spacing (1 / nx)")
-    ax.set_ylabel(r"Reacting Bell 1T Growth Rate $\alpha_{1T}$")
-    ax.set_title("C. Reacting Bell 1T: True Bimodal vs SMD")
-    ax.legend(fontsize=8, loc="lower left")
+    ax.set_ylabel(r"Hot Reacting Bell $\alpha_{1T}$")
+    ax.set_title("C. Hot Bell: Flame-Shift Confound & GCI")
+    ax.legend(fontsize=7.3, loc="lower left")
     fig.tight_layout()
     fig.savefig(OUT_DIR / "fig_exp021_polydisperse_marble_smd.png", dpi=160)
     plt.close(fig)
 
-    # Figure 2: The Weber Secondary Breakup Paradox on Flame-Resolved 48xs
+    # Figure 2: Limiter/Grid Sensitivity (C1), d^2-Law Breakup (C2), and t=100 Drag Ablation (M4)
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.8), dpi=160)
-    # Panel A: beta_u = 0 trajectories
     ax = axes[0]
     for tag, lbl, col, ls in [
-        ("e3_bare_nobrk_bu0_48",   "No Breakup (k_brk=0)",             "k",       "--"),
-        ("e3_bare_drag_bu0_48",    "Regime A: Drag Rescue (Lv=1)",     "#1f77b4", "-"),
-        ("e3_bare_cross_bu0_48",   "Crossover (tau_f=0.55, Lv=3)",     "#ff7f0e", "-."),
-        ("e3_bare_burst60_bu0_48", "Regime B: Burst (k_brk=60, Lv=8)", "#e377c2", ":"),
-        ("e3_bare_burst_bu0_48",   "Regime B: Burst (k_brk=120, Lv=8)","#d62728", "-"),
+        ("e3_bare_burst_bu0_48",    "48xs van Leer (19.9%)", "#d62728", "-"),
+        ("e3_bare_burst_bu0_64",    "64xs van Leer",         "#ff7f0e", "--"),
+        ("e3_bare_burst_bu0_48_mm", "48xs minmod (decays)",  "#1f77b4", "-."),
+        ("e3_bare_burst_bu0_32",    "32xs van Leer (decays)","#2ca02c", ":"),
     ]:
         r = sims[tag]
         ax.plot(r["ts"], r["p_rms"] * 100.0, color=col, ls=ls, lw=2.0, label=lbl)
     ax.set_xlabel("Time t")
     ax.set_ylabel(r"Chamber Pressure RMS $p'_{\mathrm{rms}}/\bar{p}$ (%)")
-    ax.set_title(r"A. Bare 48xs Spin-1T ($\beta_u = 0$, $A_0 = 0.08$)")
-    ax.legend(fontsize=7.5, loc="upper left")
-
-    # Panel B: beta_u = 15 trajectories
-    ax = axes[1]
-    for tag, lbl, col, ls in [
-        ("e3_bare_nobrk_bu15_48", "No Breakup (k_brk=0)",              "k",       "--"),
-        ("e3_bare_drag_bu15_48",  "Regime A: Drag Rescue (Lv=1)",      "#1f77b4", "-"),
-        ("e3_bare_cross_bu15_48", "Crossover (tau_f=0.55, Lv=3)",      "#ff7f0e", "-."),
-        ("e3_bare_burst_bu15_48", "Regime B: Burst (k_brk=120, Lv=8)", "#d62728", "-"),
-    ]:
-        r = sims[tag]
-        ax.plot(r["ts"], r["p_rms"] * 100.0, color=col, ls=ls, lw=2.0, label=lbl)
-    ax.set_xlabel("Time t")
-    ax.set_ylabel(r"Chamber Pressure RMS $p'_{\mathrm{rms}}/\bar{p}$ (%)")
-    ax.set_title(r"B. Bare 48xs Spin-1T ($\beta_u = 15$, $A_0 = 0.08$)")
+    ax.set_title(r"A. Limiter & Grid Sensitivity ($\beta_u = 0$)")
     ax.legend(fontsize=7.8, loc="upper left")
 
-    # Panel C: Summary bar chart of final p_rms & shattered coarse mass fraction
+    ax = axes[1]
+    for tag, lbl, col, ls in [
+        ("e3_bare_nobrk_bu0_48",   "No Breakup (k_brk=0)",             "k",       "--"),
+        ("e3_bare_drag_ab_bu0_48", "Const-kv Ablation (Lv=1)",         "#1f77b4", ":"),
+        ("e3_bare_d2_t055_bu0_48", r"d2-Law tau_f=0.55 (Lv=9.09)",     "#9467bd", "-"),
+        ("e3_bare_d2_t005_bu0_48", r"d2-Law tau_f=0.05 (Lv=100)",      "#d62728", "-"),
+        ("e3_bare_burst_bu0_48",   r"tau_f=0.05 (Lv=8.0)",             "#ff7f0e", "-."),
+    ]:
+        r = sims[tag]
+        m = r["ts"] <= 55.0 + 1e-9
+        ax.plot(r["ts"][m], r["p_rms"][m] * 100.0, color=col, ls=ls, lw=2.0, label=lbl)
+    ax.set_xlabel("Time t")
+    ax.set_ylabel(r"Chamber Pressure RMS $p'_{\mathrm{rms}}/\bar{p}$ (%)")
+    ax.set_title(r"B. Exact $d^2$-Law Breakup (48xs, $\beta_u=0$)")
+    ax.legend(fontsize=7.5, loc="upper left")
+
     ax = axes[2]
-    cats = ["No Brk\nbu=0", "Drag\nbu=0", "Cross\nbu=0", "Burst\nbu=0", "No Brk\nbu=15", "Drag\nbu=15", "Burst\nbu=15"]
-    keys_c = ["nobrk_bu0", "drag_bu0", "cross_bu0", "burst_bu0", "nobrk_bu15", "drag_bu15", "burst_bu15"]
-    pr_end = [exp3["bare_48xs"][k]["p_rms_end_pct"] for k in keys_c]
-    brk_f = [exp3["bare_48xs"][k]["brk_frac_of_inj_pct"] for k in keys_c]
-    xc_b = np.arange(len(cats))
-    ax.bar(xc_b - 0.18, pr_end, 0.35, color="#c0392b", label=r"Final $p'_{\mathrm{rms}}$ (%)")
-    ax.bar(xc_b + 0.18, brk_f, 0.35, color="#2980b9", label="Shattered Coarse (%)")
-    ax.set_xticks(xc_b); ax.set_xticklabels(cats, fontsize=7.8)
-    ax.set_ylabel("Percentage (%)")
-    ax.set_title("C. Breakup Paradox: Amplitude vs Shattering")
-    ax.legend(fontsize=8, loc="upper left")
+    for tag, lbl, col, ls in [
+        ("e3_bare_nobrk_bu0_48",    "No Breakup (bu=0)",       "k",       "--"),
+        ("e3_bare_drag_ab_bu0_48",  "Const-kv Ablation (bu=0)","#1f77b4", "-"),
+        ("e3_bare_nobrk_bu15_48",   "No Breakup (bu=15)",      "#d62728", "--"),
+        ("e3_bare_drag_ab_bu15_48", "Const-kv Ablation (bu=15)","#ff7f0e","-"),
+    ]:
+        r = sims[tag]
+        ax.plot(r["ts"], r["p_rms"] * 100.0, color=col, ls=ls, lw=2.0, label=lbl)
+    ax.set_xlabel("Time t")
+    ax.set_ylabel(r"Chamber Pressure RMS $p'_{\mathrm{rms}}/\bar{p}$ (%)")
+    ax.set_title("C. t=100 Growth Trimming (No Stabilization)")
+    ax.legend(fontsize=7.8, loc="upper left")
     fig.tight_layout()
     fig.savefig(OUT_DIR / "fig_exp021_weber_breakup_paradox.png", dpi=160)
     plt.close(fig)
 
-    # Figure 3: Controlled-Bell Stress Test & Stochastic Turbulence Audit under Active Weber Breakup
+    # Figure 3: Controlled A0=0.14 t=110 Quench (M5), 48xs Coupled-Path (m8), & 3-Seed t=70 Stochastic Drift (M6)
     fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.8), dpi=160)
-    # Panel A: Controlled 48xs & 32xs quench vs Bare Regime B runaway
     ax = axes[0]
     ax.semilogy(sims["e3_bare_burst_bu15_48"]["ts"], np.maximum(sims["e3_bare_burst_bu15_48"]["p_rms"] * 100.0, 1e-3),
                 "r-", lw=2.2, label="Bare 48xs Burst (A0=0.08)")
@@ -1404,41 +1510,37 @@ def main():
                 color="#1f77b4", ls="-", lw=2.0, label="Ctrl 48xs bu=0 (A0=0.08)")
     ax.semilogy(sims["e3_ctrl_burst_bu15_A08_48"]["ts"], np.maximum(sims["e3_ctrl_burst_bu15_A08_48"]["p_rms"] * 100.0, 1e-3),
                 color="#2ca02c", ls="--", lw=2.0, label="Ctrl 48xs bu=15 (A0=0.08)")
-    ax.semilogy(sims["e3_ctrl_burst_bu15_A14_48"]["ts"], np.maximum(sims["e3_ctrl_burst_bu15_A14_48"]["p_rms"] * 100.0, 1e-3),
-                color="#9467bd", ls="-.", lw=2.0, label="Ctrl 48xs bu=15 (A0=0.14)")
-    ax.semilogy(sims["e3_ctrl_burst_bu15_A14_32"]["ts"], np.maximum(sims["e3_ctrl_burst_bu15_A14_32"]["p_rms"] * 100.0, 1e-3),
-                color="#8c564b", ls=":", lw=1.8, label="Ctrl 32xs bu=15 (A0=0.14)")
+    ax.semilogy(r_a14["ts"], np.maximum(r_a14["p_rms"] * 100.0, 1e-3),
+                color="#9467bd", ls="-.", lw=2.1, label="Ctrl 48xs bu=15 (A0=0.14, t=110)")
     ax.set_xlabel("Time t")
     ax.set_ylabel(r"Chamber Pressure RMS $p'_{\mathrm{rms}}/\bar{p}$ (%)")
-    ax.set_title("A. Control Package vs Regime B Breakup")
-    ax.legend(fontsize=7.5, loc="lower left")
+    ax.set_title("A. Control Package Quench to t=110")
+    ax.legend(fontsize=7.3, loc="lower left")
 
-    # Panel B: Coupled-path Brownian dt-invariance with active Weber breakup
     ax = axes[1]
-    ax.plot(sims["e4_cp_fine"]["ts"], sims["e4_cp_fine"]["p_rms"] * 100.0, "b-", lw=2.0, label=r"Fine $\Delta t = 2\times 10^{-4}$")
-    ax.plot(sims["e4_cp_coarse"]["ts"], sims["e4_cp_coarse"]["p_rms"] * 100.0, "r--", lw=1.8, label=r"Coarse $\Delta t = 4\times 10^{-4}$")
-    ax.text(0.05, 0.84, f"Rel L2 diff = {cp_l2*100:.2f}%\nRel end diff = {cp_end*100:.2f}%",
+    ax.plot(sims["e4_cp48_fine"]["ts"], sims["e4_cp48_fine"]["p_rms"] * 100.0, "b-", lw=2.0, label=r"48xs Fine $\Delta t = 2\times 10^{-4}$")
+    ax.plot(sims["e4_cp48_coarse"]["ts"], sims["e4_cp48_coarse"]["p_rms"] * 100.0, "r--", lw=1.8, label=r"48xs Coarse $\Delta t = 4\times 10^{-4}$")
+    ax.text(0.05, 0.82, f"Rel L2 = {cp_l2*100:.3f}%\nRel end = {cp_end*100:.3f}%",
             transform=ax.transAxes, fontsize=8.5, bbox=dict(boxstyle="round", facecolor="white", alpha=0.85))
     ax.set_xlabel("Time t")
     ax.set_ylabel(r"Chamber Pressure RMS $p'_{\mathrm{rms}}/\bar{p}$ (%)")
-    ax.set_title("B. Coupled-Path Brownian dt-Invariance")
-    ax.legend(fontsize=8.5, loc="lower right")
+    ax.set_title("B. 48xs Coupled-Path Brownian Invariance")
+    ax.legend(fontsize=8.0, loc="lower right")
 
-    # Panel C: Controlled stochastic turbulence response (32xs & 48xs, sigma=0.002 & 0.004)
     ax = axes[2]
-    ax.plot(sims["e4_32_s0020_seed11"]["ts"], sims["e4_32_s0020_seed11"]["p_rms"] * 100.0, color="#1f77b4", lw=1.5, alpha=0.85, label="32xs s=0.0020 (seed 11)")
-    ax.plot(sims["e4_48_s0020_seed11"]["ts"], sims["e4_48_s0020_seed11"]["p_rms"] * 100.0, color="#2ca02c", lw=2.0, label="48xs s=0.0020 (seed 11)")
-    ax.plot(sims["e4_32_s0040_seed11"]["ts"], sims["e4_32_s0040_seed11"]["p_rms"] * 100.0, color="#ff7f0e", ls="--", lw=1.5, alpha=0.9, label="32xs s=0.0040 (seed 11)")
-    ax.plot(sims["e4_48_s0040_seed11"]["ts"], sims["e4_48_s0040_seed11"]["p_rms"] * 100.0, color="#d62728", ls="-", lw=2.0, label="48xs s=0.0040 (seed 11)")
+    ax.plot(sims["e4_48_s0020_seed11"]["ts"], sims["e4_48_s0020_seed11"]["p_rms"] * 100.0, color="#2ca02c", lw=1.8, label="48xs s=0.0020 (seed 11)")
+    ax.plot(sims["e4_48_s0040_seed11"]["ts"], sims["e4_48_s0040_seed11"]["p_rms"] * 100.0, color="#1f77b4", lw=1.8, label="48xs s=0.0040 (seed 11)")
+    ax.plot(sims["e4_48_s0040_seed22"]["ts"], sims["e4_48_s0040_seed22"]["p_rms"] * 100.0, color="#d62728", lw=2.0, label="48xs s=0.0040 (seed 22, drift!)")
+    ax.plot(sims["e4_48_s0040_seed33"]["ts"], sims["e4_48_s0040_seed33"]["p_rms"] * 100.0, color="#ff7f0e", lw=1.8, ls="--", label="48xs s=0.0040 (seed 33)")
     ax.set_xlabel("Time t")
     ax.set_ylabel(r"Chamber Pressure RMS $p'_{\mathrm{rms}}/\bar{p}$ (%)")
-    ax.set_title("C. Stochastic Turbulence Under Regime B")
-    ax.legend(fontsize=7.5, loc="upper left")
+    ax.set_title("C. 48xs Stochastic 3-Seed Audit to t=70")
+    ax.legend(fontsize=7.3, loc="upper left")
     fig.tight_layout()
     fig.savefig(OUT_DIR / "fig_exp021_control_stochastic_audit.png", dpi=160)
     plt.close(fig)
 
-    print(f"[DONE] Entry 021 complete in {(time.perf_counter()-t_start_all)/60.0:.1f} min!", flush=True)
+    print(f"[DONE] Hardened Entry 021 complete in {(time.perf_counter()-t_start)/60.0:.1f} min!", flush=True)
 
 
 if __name__ == "__main__":

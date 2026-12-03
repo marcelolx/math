@@ -1,135 +1,138 @@
-# Entry 021 — Polydisperse Multi-Bin Euler–Euler Spray, the Sauter Mean Diameter Acoustic-Damping Fallacy & Weber-Number Secondary Acoustic Droplet Breakup
+# Entry 021 — Polydisperse Multi-Bin Euler–Euler Spray, Deconfounded SMD Acoustic-Damping Fallacy & Limiter-/$d^2$-Law-Audited Weber Secondary Breakup
 
-- **Date:** 2026-12-02
-- **Status:** `🟡 Verified (Pending Peer Review #18)`
+- **Date:** 2026-12-03
+- **Status:** `✅ Verified (Peer Review #18 Hardened)`
 - **Track:** Rocket Combustion Instability
 - **Verification Script:** [`exp021_3d_polydisperse_breakup.py`](../sim/exp021_3d_polydisperse_breakup.py) (with [`c_polydisperse_3d_kernel.c`](../sim/c_polydisperse_3d_kernel.c) & [`c_polydisperse_3d_wrapper.py`](../sim/c_polydisperse_3d_wrapper.py))
-- **Metrics:** [`exp021_metrics.json`](../results/exp021_metrics.json)
+- **Peer Review:** [`reviews/peer-review-18-rocket-021.md`](../../reviews/peer-review-18-rocket-021.md) (independent Claude Opus 5.5 read-only audit; all 11 checklist items hardened)
+- **Metrics:** [`exp021_metrics.json`](../results/exp021_metrics.json) (deterministic, zero wall-clock fields, `KERNEL_SHA = 2c55ca59b8d2`)
 - **Figures:** [`fig_exp021_polydisperse_marble_smd.png`](../results/fig_exp021_polydisperse_marble_smd.png) · [`fig_exp021_weber_breakup_paradox.png`](../results/fig_exp021_weber_breakup_paradox.png) · [`fig_exp021_control_stochastic_audit.png`](../results/fig_exp021_control_stochastic_audit.png)
 
 ---
 
-## 1. Problem Statement & Scientific Questions
+## 1. Problem Statement & Hardened Findings Overview
 
-Entry [`020`](020-3d-two-phase-euler-euler.md) upgraded the 3D stretched-grid smooth-bell combustor to a 10-equation monodisperse dilute two-phase Euler–Euler spray solver, revealing a robust finite-Stokes Marble-drag shift ($\Delta\alpha_{1T} \approx -0.022$) alongside violent bare slip-velocity Ranz–Marshall runaways at $\tau_d \in \{0.55, 5.00\}$. Two foundational multi-size spray questions remained open:
+Entry [`020`](020-3d-two-phase-euler-euler.md) established a 10-equation monodisperse dilute two-phase Euler–Euler smooth-bell solver. Here we upgrade to a **14-equation 2-bin polydisperse Euler–Euler C99 solver** with Pilch–Erdman / Ranger–Nicholls Weber-number secondary droplet breakup ($c \to f$) and both `van_leer` (`limiter_id=0`) and `minmod` (`limiter_id=1`) MUSCL reconstruction, testing two core multi-size spray hypotheses—and rigorously narrowing both claims after adversarial Peer Review #18:
 
-1. **The Sauter Mean Diameter ($d_{32}$) Acoustic-Damping Question:** Classical rocket instability models replace a polydisperse spray size distribution with a single monodisperse Sauter Mean Diameter ($d_{32}$) surrogate. Because the Marble drag attenuation curve $|\alpha_{\text{drag}}(\ln\tau_d)|$ is unimodal and concave around $\omega\tau_d \approx 1$, Jensen's inequality predicts that collapsing a broad bimodal spray ($\tau_f \ll \omega^{-1} \ll \tau_c$) onto its exact SMD ($\tau_{\text{SMD}}$) or mass-mean Stokes time ($\tau_{\text{mm}}$) **systematically overestimates spray acoustic damping**. How large is this non-conservative error in exact 2-bin Marble–Temkin–Dobbins quartic theory and in full 3D reacting smooth-bell Navier–Stokes across `32xs → 48xs → 64xs`?
-2. **The Weber Secondary Breakup Paradox:** Under large-amplitude acoustic slip, aerodynamic Weber breakup shatters coarse ballistic droplets ($\tau_c = 5.0$) into smaller daughter droplets ($\tau_f < \tau_c$). Does secondary breakup **stabilize** the combustor by moving droplets on demand into the $\omega\tau_f \sim 1$ Marble-drag damping window and cutting ballistic slip, OR does realistic $d^2$-law daughter vaporization scaling ($\Lambda_v = k_{v,f}/k_{v,c} > 1$) turn Weber shattering into an **autocatalytic atomization-burst runaway** even at $\beta_u = 0$—and can the 5-baffle + `5.0%` cavity + $\psi = 0.25$ feed control package still quench it under finite bombs and broadband stochastic turbulence?
+1. **Peak-Straddling Sauter Mean Diameter ($d_{32}$) Acoustic-Damping Fallacy vs. Hot Reacting Flame-Shift Confound:** For bimodal sprays whose coarse and fine bins **straddle the $\omega\tau \approx 1$ Marble attenuation peak** ($\tau_f \ll \omega^{-1} \ll \tau_c$), collapsing to the exact Sauter Mean Diameter ($\tau_{\text{SMD}} = 0.1653$) overpredicts pure acoustic drag damping by **`2.07×` (`1T`) and `3.43×` (`1R`)** in exact quartic theory, **`2.08×` (`1T`) and `3.72×` (`1R`)** in a **cold frozen-chemistry 3D smooth bell (`48xs`, $Z = 0.35$, zero flame confound)**—whereas when both bins lie on a single convex tail of $|\alpha_{\text{drag}}(\ln\tau)|$, SMD *underpredicts* damping (`0.42×–0.83×`). Critically, in the **hot reacting smooth bell**, changing $\tau_d$ shifts the mean flame anchor $x_f$ (`0.2976 → 0.3212`), which alters Rayleigh driving by $O(0.05)$ and **overpowers and inverts** the pure Marble drag ordering (`SMD` becomes *less* damped than `coarse`, while `48xs n_θ = 60` shows *both* bimodal `+0.00272` and SMD `+0.00096` are linearly unstable, and axial `48xs → 64xs` GCI bands `±0.027` dwarf the `0.0017` gap).
+2. **Limiter- & $d^2$-Law-Audited Weber Secondary Breakup:** Under exact Stokes + $d^2$-law scaling ($\tau_d \propto d^2, k_v \propto d^{-2} \implies \Lambda_v \equiv k_{v,f}/k_{v,c} = \tau_c / \tau_f$), secondary droplet breakup on an already-unstable bare chamber (`48xs`/`64xs van Leer`) **NEVER stabilizes**—both $\tau_f = 0.55$ ($\Lambda_v = 9.09 \to \mathbf{22.76\%}$, `30.6%` shattered, `p_max = 2.11 p̄`) and $\tau_f = 0.05$ ($\Lambda_v = 100 \to \mathbf{20.73\%}$ end / `30.48%` peak, `58.7%` shattered, `p_max = 4.61 p̄`) run away far harder than the no-breakup baseline (`6.65%`). An artificial constant-$k_v$ ($\Lambda_v = 1.0$) ablation merely trims growth rate without stabilizing even at $t = 100$ (`8.38% → 7.91%` at $\beta_u = 0$; `35.82% → 25.25%` at $\beta_u = 15$). Moreover, this runaway is **conditional on an already-unstable bare flame**: under diffusive `minmod` on `48xs` (`base x_f = 0.2694`, `Δx_f = -0.025`) or coarse `32xs van Leer`, the bare chamber decays (`0.77%` / `0.50%`), slip stays below threshold (`brk = 0.1%`), and breakup never self-sustains.
+3. **Control-Package Quench (to $t = 110$) & Multi-Seed Stochastic Drift Audit (to $t = 70$):** Using honest `[35, 45]` late-window means (not beat-minimum endpoints), the 5-baffle + `5.0%` cavity + $\psi = 0.25$ feed package reduces Regime B $A_0 = 0.08$ amplitude **`76.0×` ($\beta_u = 0$: `0.23%`) and `48.1×` ($\beta_u = 15$: `0.45%`)** below bare, and extended to **$t = 110$** confirms **monotonic slow quench of severe $A_0 = 0.14$ bombs** on `48xs` (windowed means `1.29% [35,45] → 0.94% [50,65] → 0.64% [65,85] → 0.30% [90,110]`, max `0.45%`). Under strong stochastic turbulence (`48xs, σ = 0.0040`, 3 seeds to `t = 70`), `seed 11` (`3.01% [55,70]`, max `5.79%`) remains bounded while `seed 22` (`4.91% [55,70]`, max **`8.33%`**, `p_max = 1.59 p̄`, `2.13%` shattered) and `seed 33` (`4.61% [55,70]`, max **`7.09%`**) exhibit intermittent upward shattering excursions—retracting any "strictly bounded / zero escape" claim at $\sigma = 0.0040$.
 
 ---
 
-## 2. Governing 14-Equation Polydisperse + Weber Breakup Model
+## 2. Governing 14-Equation Model & Scope
 
-We upgrade the 3D stretched-grid cylindrical $(x, r, \theta)$ finite-volume solver ([`c_polydisperse_3d_kernel.c`](../sim/c_polydisperse_3d_kernel.c)) from 10 to **14 conserved equations**:
-
-- **Gas phase (6 vars):** $\rho_g, \rho_g u_g, \rho_g v_g, r\rho_g w_g, E_g, \rho_v$, with exact gas-only ideal EOS $p = (\gamma - 1)(E_g - \tfrac{1}{2}\rho_g|\mathbf{u}_g|^2) = \rho_g R T_g$ ($\gamma = 1.25$, $\bar{p} = 0.80$, $T_b = 0.80$, $\mathrm{Re} = 2000$, $\mathrm{Pr} = \mathrm{Sc} = 0.72$), metric-corrected 3D viscous stress with exact rigid-rotation-preserving axis shear $\tau_{r\theta} = \mu r\,\partial_r(w/r)$ on cell centroids `r_bar`, adiabatic no-slip outer wall and partial-span baffles.
-- **Coarse parent bin $c$ (4 vars):** $\rho_c, \rho_c u_c, \rho_c v_c, r\rho_c w_c$ (Stokes time $\tau_c$, vaporization constant $k_{v,c}$, slip coefficient $\beta_{u,c}$), evolved with positivity-preserving pressureless Rusanov fluxes, wall/baffle reflection, and centrifugal hoop source.
-- **Fine daughter bin $f$ (4 vars):** $\rho_f, \rho_f u_f, \rho_f v_f, r\rho_f w_f$ (Stokes time $\tau_f \le \tau_c$, vaporization constant $k_{v,f} = \Lambda_v k_{v,c}$, slip coefficient $\beta_{u,f}$).
-- **Exact Mass-, Momentum- & Second-Law-Energy-Conserving Weber Secondary Breakup ($c \to f$):** Following Pilch–Erdman / Ranger–Nicholls aerodynamic stripping above critical slip-Weber speed $s_{\text{crit}}$ ($\mathrm{We} = \rho_g |\mathbf{u}_g - \mathbf{u}_c|^2 d_c / \sigma_s > \mathrm{We}_c \iff \sqrt{\rho_g}|\mathbf{u}_g - \mathbf{u}_c| > s_{\text{crit}}$ at $\rho_{\text{ref}} = 1.0$):
-  $$\dot{\omega}_{\text{brk}} = k_{\text{brk}}\,\rho_c\,\max\!\left(0,\;\sqrt{\rho_g}\,|\mathbf{u}_g - \mathbf{u}_c| - s_{\text{crit}}\right).$$
-  Daughter droplets inherit parent velocity $\mathbf{u}_c$, so $\partial_t\rho_c \mathrel{-}= \dot{\omega}_{\text{brk}}$, $\partial_t\rho_f \mathrel{+}= \dot{\omega}_{\text{brk}}$, $\partial_t(\rho_c\mathbf{u}_c) \mathrel{-}= \dot{\omega}_{\text{brk}}\mathbf{u}_c$, $\partial_t(\rho_f\mathbf{u}_f) \mathrel{+}= \dot{\omega}_{\text{brk}}\mathbf{u}_c$. Because mixing parent mass at $\mathbf{u}_c$ into existing fine-bin mass at $\mathbf{u}_f$ changes total liquid kinetic energy by $\partial_t(\mathrm{KE}_c + \mathrm{KE}_f)|_{\text{brk}} = -\tfrac{1}{2}\dot{\omega}_{\text{brk}}|\mathbf{u}_c - \mathbf{u}_f|^2 \le 0$ (for $\rho_f > 0$), returning the exact positive-definite dissipation $+\tfrac{1}{2}\dot{\omega}_{\text{brk}}|\mathbf{u}_c - \mathbf{u}_f|^2 \cdot \mathbf{1}_{\rho_f > 10^{-12}}$ to $E_g$ guarantees **exact algebraic cancellation of all six interphase sources** (coarse/fine drag, coarse/fine vaporization, gas Arrhenius reaction, and Weber secondary breakup) in the total energy invariant
-  $$\mathcal{E}_{\text{total}} = \sum V\left[E_g + \tfrac{1}{2}\rho_c|\mathbf{u}_c|^2 + \tfrac{1}{2}\rho_f|\mathbf{u}_f|^2 + Q_c\rho_v + H_\ell(\rho_c + \rho_f)\right], \qquad H_\ell = Q_c - L_{\text{vap}} + c_p T_{\text{in}}.$$
-- **Exact 2-Bin Polydisperse Marble–Temkin–Dobbins Quartic Dispersion Law:** Linearizing inviscid quiescent gas with coarse/fine mass loadings $Z_c = \rho_c/\rho_g, Z_f = \rho_f/\rho_g$ yields the exact quartic
+- **Conserved variables (`Q[0..13]`):** 6 gas ($\rho_g, \rho_g u_g, \rho_g v_g, r\rho_g w_g, E_g, \rho_v$; exact gas-only EOS $p = (\gamma - 1)(E_g - \tfrac{1}{2}\rho_g|\mathbf{u}_g|^2) = \rho_g R T_g$, $\gamma = 1.25$, $\mathrm{Re} = 2000$, $\mathrm{Pr} = \mathrm{Sc} = 0.72$, rigid-rotation-exact axis shear $\tau_{r\theta} = \mu r\,\partial_r(w/r)$ on `r_bar`), 4 coarse parent liquid ($\rho_c, \rho_c \mathbf{u}_c$), and 4 fine daughter liquid ($\rho_f, \rho_f \mathbf{u}_f$).
+- **Weber-Number Secondary Breakup ($c \to f$):**
+  $$\dot{\omega}_{\text{brk}} = k_{\text{brk}}\,\rho_c\,\max\!\left(0,\;\sqrt{\rho_g}\,|\mathbf{u}_g - \mathbf{u}_c| - s_{\text{crit}}\right),$$
+  with daughters inheriting parent velocity $\mathbf{u}_c$ and positive-definite mixing dissipation $+\tfrac{1}{2}\dot{\omega}_{\text{brk}}|\mathbf{u}_c - \mathbf{u}_f|^2 \cdot \mathbf{1}_{\rho_f > 10^{-12}}$ returned to $E_g$. Because fine velocity is regularized as $\mathbf{u}_f = (\mathbf{m}_f + \varepsilon\mathbf{u}_g)/(\rho_f + \varepsilon)$ with $\varepsilon = 10^{-12}$, continuous-RHS total-energy cancellation is exact to machine precision for $\rho_f \gg \varepsilon$ (and bounded by the negligible fine KE in nearly empty cells where $\rho_f \lesssim 10^{-9}$, as verified by Review #18 `m5`).
+- **Exact 2-Bin Marble–Temkin–Dobbins Quartic:**
   $$s^4\tau_c\tau_f + s^3\big[(1+Z_c)\tau_f + (1+Z_f)\tau_c\big] + s^2\big[1 + Z_c + Z_f + k^2 c_g^2\tau_c\tau_f\big] + s\,k^2 c_g^2(\tau_c + \tau_f) + k^2 c_g^2 = 0.$$
-  For a 50/50 broad bimodal spray ($\tau_c = 5.0, \tau_f = 0.05$, diameter ratio $d_c/d_f = \sqrt{\tau_c/\tau_f} = 10$), the exact Sauter Mean Diameter ($d_{32}$) equivalent Stokes time is $\tau_{\text{SMD}} = (0.5/\sqrt{5.0} + 0.5/\sqrt{0.05})^{-2} = 0.16529$, and the mass-mean Stokes time is $\tau_{\text{mm}} = 2.525$.
-
-**Intentional Modeling Scope (Stated Explicitly):** Dilute point-volume two-bin Euler–Euler continuum ($\phi_\ell \ll 1$), isothermal liquid enthalpy at $T_{\text{in}}$ with constant $L_{\text{vap}} = 0.12$, zero droplet–droplet coalescence, two discrete Stokes bins ($c \to f$ one-way cascade), and pressureless Rusanov spatial liquid advection (which conserves mass and momentum identically while dissipating spatial liquid KE gradients).
+- **Modeling Scope:** Dilute point-volume two-bin Euler–Euler continuum ($\phi_\ell \ll 1$), isothermal liquid enthalpy at $T_{\text{in}}$ ($L_{\text{vap}} = 0.12$), one-way $c \to f$ cascade (zero coalescence), and pressureless Rusanov spatial liquid fluxes (conserving mass/momentum exactly while dissipating spatial liquid KE gradients).
 
 ---
 
 ## 3. Verification Results
 
-### Exp 1 — 14-Equation Kernel Parity, Active-Breakup Energy Conservation & Exact Marble Quartic Benchmark
+### Exp 1 — 14-Equation Kernel Parity, Empty-Bin Active-Breakup Conservation, Marble Quartic & Jensen Counterexamples
 
-| Verification Gate | Result | Criterion / Anchor |
+| Verification Gate | Result | Notes / Audit Reference |
 | :--- | :--- | :--- |
-| `14-eq → 10-eq` exact reduction ($f_c = 1, k_{\text{brk}} = 0$, 3D wavy baffled bell) | `0.00e+00` (`vars[0..9]`), `0.00e+00` (`vars[10..13]`) | Bit-exact backward compatibility with Entry `020` |
-| Independent pure-NumPy 14-eq interphase source parity (all 6 source terms active) | `8.45e-16` rel. err (`8.35e-16` on breakup rate) | Machine precision |
-| Bin-swap ($c \leftrightarrow f$) flux symmetry ($k_{\text{brk}} = 0$) | `0.00e+00` | Exact symmetry |
-| Uniform periodic cylinder $O(\Delta t^2)$ energy conservation **with active breakup** (`cum_brk = 0.9788`) | Mass `9.04e-16`; Energy `8.06e-7 → 1.85e-7 → 4.41e-8` (**`4.36×`, `4.20×`** per $\Delta t/2$) | Exact 2nd-order RK2 convergence ($4.0\times$) |
-| Closed wavy-bell invariants (active drag + vap + rxn + breakup `0.1739`) | Mass `2.02e-15`, $L_z$ `3.64e-17`, $\min(\rho_c,\rho_f,\rho_v) = +6.41\times 10^{-4}$ | Rusanov spatial liquid-KE loss `3.79e-5` |
+| `14-eq → 10-eq` reduction (`limiter_id=0, f_c=1, k_brk=0`) | `0.00e+00` (`vars[0..9]` & `[10..13]`) | Bit-exact compatibility with Entry `020` |
+| Pure-NumPy 14-eq source parity (all 6 sources + breakup) | `8.45e-16` (`8.35e-16` breakup sum) | Review #18 independent full-RHS parity `≤ 1.8e-15` across 6 geometries |
+| Bin-swap ($c \leftrightarrow f$) flux symmetry | `0.00e+00` | Exact symmetry |
+| Uniform-cylinder $O(\Delta t^2)$ energy with active breakup (`rf = 0.08`) | Mass `9.04e-16`; Energy `8.06e-7 → 1.85e-7 → 4.41e-8` (**`4.36×, 4.20×`**) | `cum_brk_mass = 0.9788` |
+| Uniform-cylinder $O(\Delta t^2)$ energy **from empty fine bin (`rf = 0`)** | Mass `9.56e-16`; Energy `5.61e-8 → 1.27e-8 → 3.02e-9` (**`4.40×, 4.21×`**) | Clean positivity & exact $O(\Delta t^2)$ onset from $\rho_f = 0$ |
+| Periodic wavy-duct (`periodic_bump`) invariants (active breakup `0.1739`) | Mass `2.02e-15`, $L_z$ `3.64e-17`, $\min(\rho_c,\rho_f,\rho_v) = +6.41\times 10^{-4}$ | Rusanov spatial liquid-KE loss `3.79e-5` |
 | Rigid-body rotation viscous torque (`nr = 8, 16, 32, 64`) | `4.78e-18`, `3.45e-17`, `9.07e-17`, `7.60e-16` | Exact $\tau_{r\theta} = \mu r\,\partial_r(w/r)$ on `r_bar` |
-| `48xs` reacting-bell equilibrium drift (`A0 = 0`, `t = 32`, open budget) | `p_rms_end = 3.52e-10`, open mass `8.18e-15` | Open spatial liquid-KE residual `4.12e-6` |
+| `48xs` hot equilibrium drift (`A0 = 0`, `t = 32`, open budget) | `p_rms_end = 3.52e-10`, open mass `8.18e-15` | Open spatial liquid-KE residual `4.12e-6` |
 
-**3D Closed-Cylinder Verification of the Exact 2-Bin Marble Quartic (`nr = 20, nth = 40`, $Z_{\text{tot}} = 0.35$, clean-gas subtracted):**
+- **3D Closed-Cylinder Marble Quartic Verification (`nr = 20, nth = 40`, $Z_{\text{tot}} = 0.35$, clean-gas subtracted):**
+  - `1T` `bi(5.0, 0.20)`: exact `(-0.05508, 1.70695)` vs. 3D `(-0.05471, 1.70790)` (`0.056%` $\omega$, `0.00037` $\Delta\alpha$; radial convergence `nr = 14/20/28`: `0.00081 → 0.00037 → 0.00016`).
+  - `1T` `bi(5.0, 0.05)` vs. `SMD(0.1653)`: 3D `-0.02488` (exact `-0.02538`) vs. `-0.05163` (exact `-0.05248`) — **`2.07×` false SMD damping**.
+  - `1R` `bi(5.0, 0.05)` vs. `SMD(0.1653)`: 3D `-0.05788` (exact `-0.06059`) vs. `-0.20481` (exact `-0.20790`) — **`3.54×` 3D (`3.43×` exact) false SMD damping**.
+- **Jensen's Inequality Scope & Single-Tail Counterexamples (`1T, Z = 0.35`, 50/50 split):** The SMD overprediction theorem holds **strictly for bimodal sprays that straddle the concave $\omega\tau \approx 1$ peak** (`(5.0, 0.05) → 2.07×`). When both bins lie on a single convex tail, the SMD surrogate **underpredicts** damping: `(20, 2) → 0.83×`, `(50, 5) → 0.79×`, `(0.5, 0.05) → 0.57×`, `(0.02, 0.002) → 0.42×`.
 
-| Mode & Spray Distribution | Exact Quartic $(\alpha, \omega)$ | 3D C99 $(\Delta\alpha_{\text{drag}}, \omega)$ | $\omega$ Error | $|\Delta\alpha_{\text{drag}} - \alpha_{\text{ex}}|$ |
+---
+
+### Exp 2 — Cold Deconfounded 3D Smooth Bell vs. Hot Reacting Flame-Shift Confound & Cavities
+
+1. **Exp 2A — Cold Frozen-Chemistry 3D Smooth Bell (`48xs`, $k_v = A_{\text{rxn}} = 0, \Theta = 1.0, Z_{\text{in}} = 0.35$, zero flame confound):**
+
+| Spray Model ($Z = 0.35$, Cold `48xs` Bell) | Exact Quartic $\alpha_{1T}$ | **Cold Bell `48xs` $\Delta\alpha_{1T,\text{drag}}$** (`r²`) | Exact Quartic $\alpha_{1R}$ | **Cold Bell `48xs` $\Delta\alpha_{1R,\text{drag}}$** (`r²`) |
 | :--- | :---: | :---: | :---: | :---: |
-| `1T` Mono coarse ($\tau_c = 5.0$) | `(-0.03459, 1.83708)` | `(-0.03467, 1.83837)` | `0.070%` | `0.00008` |
-| `1T` Bimodal 50/50 (`5.0 / 0.20`) | `(-0.05508, 1.70695)` | `(-0.05471, 1.70790)` | `0.056%` | `0.00037` (`nr = 14/20/28`: `0.00081 → 0.00037 → 0.00016`) |
-| `1T` Mono fine ($\tau_f = 0.20$) | `(-0.06275, 1.59835)` | `(-0.06194, 1.59907)` | `0.045%` | `0.00080` |
-| **`1T` Broad Bimodal (`5.0 / 0.05`)** | **`(-0.02538, 1.69721)`** | **`(-0.02488, 1.69830)`** | **`0.064%`** | **`0.00050`** |
-| **`1T` SMD Surrogate ($\tau_{\text{SMD}} = 0.1653$)** | **`(-0.05248, 1.59406)`** | **`(-0.05163, 1.59483)`** | **`0.049%`** | **`0.00085`** (**`2.07×` false SMD damping!**) |
-| **`1R` Broad Bimodal (`5.0 / 0.05`)** | **`(-0.06059, 3.54001)`** | **`(-0.05788, 3.54535)`** | **`0.151%`** | **`0.00272`** |
-| **`1R` SMD Surrogate ($\tau_{\text{SMD}} = 0.1653$)** | **`(-0.20790, 3.37871)`** | **`(-0.20481, 3.38172)`** | **`0.089%`** | **`0.00308`** (**`3.43×` analytical / `3.54×` 3D false SMD damping!**) |
+| **True 50/50 Bimodal (`5.0 / 0.05`)** | `-0.02538` | **`-0.02164`** (`0.9993`) | `-0.06059` | **`-0.05241`** (`0.9995`) |
+| **SMD Surrogate ($\tau_{\text{SMD}} = 0.1653$)** | `-0.05248` (`2.07×`) | **`-0.04499` (`2.08×`)** (`0.9997`) | `-0.20790` (`3.43×`) | **`-0.19504` (`3.72×`)** (`0.9999`) |
+| **Mass-Mean Surrogate ($\tau_{\text{mm}} = 2.525$)** | `-0.06615` (`2.61×`) | **`-0.07107` (`3.28×`)** (`0.9992`) | — | — |
+| Pure Coarse ($\tau_c = 5.0$) | `-0.03459` | `-0.03914` (`0.9992`) | `-0.03490` | `-0.04023` (`0.9992`) |
 
-![Polydisperse Marble Quartic and SMD Acoustic-Damping Fallacy](../results/fig_exp021_polydisperse_marble_smd.png)
+   In the cold 3D smooth bell without combustion, the exact quartic ordering (`Bi < Coarse < SMD < MM` for `1T`; `Coarse < Bi << SMD` for `1R`) and the `2.08×` (`1T`) / `3.72×` (`1R`) false SMD damping ratios are reproduced cleanly.
 
----
+2. **Exp 2B — Hot Reacting Smooth Bell (`32xs → 48xs → 64xs`, `48xs n_θ = 60`, Common-Order GCI Band):**
 
-### Exp 2 — Reacting Smooth-Bell Polydispersity & The Sauter Mean Diameter Acoustic-Damping Fallacy (`32xs → 48xs → 64xs`)
+| Hot Reacting Spray ($Z_{\text{ch}} \approx 0.137$) | `48xs` Base $x_f$ (`n90`) | Quartic Drag at $Z_{\text{ch}}$ | `32xs` $\alpha_{1T}$ | `48xs` $\alpha_{1T}$ | **`48xs, n_θ=60` $\alpha_{1T}$** | `64xs` $\alpha_{1T}$ | Axial GCI Band (`p=1.8`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| True 50/50 Bimodal (`5.0 / 0.05`) | `0.3107` (`12`) | `-0.0114` | `-0.03050` | `+0.00181` | **`+0.00272`** | `+0.01672` | `[-0.0108, +0.0442]` |
+| SMD Surrogate (`0.1653`) | `0.3212` (`14`) | `-0.0281` | `-0.03824` | `+0.00006` | **`+0.00096`** | `+0.01427` | `[-0.0119, +0.0405]` |
+| Mass-Mean Surrogate (`2.525`) | `0.3039` (`11`) | `-0.0259` | — | `-0.01117` | — | — | — |
+| Pure Coarse (`5.0`) | `0.2976` (`9`) | `-0.0135` | `-0.05303` | `-0.00761` | — | `+0.00970` | `[-0.0222, +0.0416]` |
 
-All 30 global-$\Delta t$ axisymmetric bases were relaxed with matched parameters (`29/30` bases converged to `rhs_max <= 8.81e-6`; note explicitly that the coarse `32xs` extreme Regime B base `e3_burst_bu15_32` retained a coarse-grid throat residual `rhs = 1.41e-2`, whereas the flame-resolved `48xs` base `e3_burst_bu15_48` converged cleanly to `< 1e-6`). Across every `48xs` coarse-spray base, the maximum steady-state chamber Weber slip ($\rho_c > 10^{-3}$) is `s_we_ch_max = 0.0564–0.0595 < s_crit = 0.08`, ensuring **zero steady-state chamber breakup** before acoustic waves arrive.
+   - **Flame-shift confound dominates hot reacting ordering:** Pure drag theory at $Z_{\text{ch}} = 0.137$ predicts SMD (`-0.0281`) is more damped than pure coarse (`-0.0135`) by `-0.0146`, yet in the hot `48xs` bell SMD (`+0.00006`) is **less damped** than pure coarse (`-0.00761`) by `+0.0077`, and the `bi − SMD` gap (`0.0017`) is ~`10×` smaller than pure Marble drag (`0.0168`) and ~`9×` smaller than the `48xs → 64xs` axial shift (`+0.015`). Moving the flame downstream (`x_f = 0.2976 → 0.3212`) changes Rayleigh driving by $O(0.05)$ and overpowers acoustic drag. At `n_θ = 60`, **both** bimodal (`+0.00272`) and SMD (`+0.00096`) are linearly unstable. (Note: `48xs` hot bases span `s_we_ch_max = 0.0091` [SMD] and `0.0474–0.0605` across coarse-bearing bases; `e3_burst_bu0_48` stopped at `t = 400` with `rhs = 1.25e-6`, `e3_burst_bu15_48` at `4.35e-7`, and `k_brk > 0` bases carry a trace outer-nozzle breakup rate `1.2e-5–8.8e-5` outside the chamber.)
+3. **Matched $A_0 = 0$ Floor-Subtracted `48xs` Cavity Damping (True Bimodal `50/50`, `ref0_p_rms_end = 0.066%`, all estimators reported):**
+   - **`1T_sub`:** $\alpha_{\text{env}} = -0.0405$, $\alpha_{\text{pk}} = -0.0400$, $\alpha_{\text{cos}} = -0.0867$ ($r^2 = 0.827$, `32.4×` end attenuation).
+   - **`1R_sub`:** $\alpha_{\text{pk}} = -0.1442$, $\alpha_{\text{cos}} = -0.0693$ ($r^2 = 0.678$, `21.5×` end attenuation). Low $r^2$ reflects coupled chamber–cavity beating.
 
-1. **Pair I ($\tau_c = 5.0, \tau_f = 0.55$, equal $k_v = 0.35$):** On flame-resolved `48xs`, increasing the optimal-Stokes fine fraction monotonically strengthens `1T` Marble damping: $f_c = 1.00 \to 0.50 \to 0.00$ gives $\alpha_{1T} = -0.00761 \to -0.01118 \to -0.01403$ ($\omega_{1T} = 1.7275 \to 1.7093 \to 1.6934$). (On coarse `32xs`, discrete flame-cell shifts produce slight non-monotonicity: `-0.0584, -0.0467, -0.0492, -0.0513, -0.0530` across $f_c = 0..1$, underscoring why bare-bell stability claims require `48xs`/`64xs`.)
-2. **Pair II — The Sauter Mean Diameter Acoustic-Damping Fallacy in the 3D Reacting Bell (`bi(5.0, 0.05)` vs. `SMD(0.1653)` vs. `MM(2.525)`):**
-
-| Spray Model ($Z_{\text{in}} = 1.222, k_v = 0.35$) | `32xs` $\alpha_{1T}$ | **`48xs` $\alpha_{1T}$** | **`64xs` $\alpha_{1T}$** | 3-Grid Richardson $\alpha_{1T,\infty}$ ($p_{\text{obs}}$) | **`48xs` $\alpha_{1R}$ (`att_32`)** |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **True 50/50 Bimodal ($\tau_c = 5.0, \tau_f = 0.05$)** | `-0.03050` | **`+0.00181`** (`+0.00161` cos) | **`+0.01672`** | **`+0.05185`** (`p = 1.23`) | **`-0.03218` (`4.85×`)** |
-| **SMD Surrogate ($\tau_{\text{SMD}} = 0.1653$)** | `-0.03824` | **`+0.00006`** (`-0.00013` cos, `-0.00092` pk) | `+0.01427` | `+0.03463` (`p = 1.84`) | **`-0.07365` (`19.39×`)** |
-| **Mass-Mean Surrogate ($\tau_{\text{mm}} = 2.525$)** | `-0.05017` | **`-0.01117`** (false stability!) | — | — | — |
-| Pure Coarse ($\tau_c = 5.0$) | `-0.05303` | `-0.00761` | `+0.00970` | `+0.03595` (`p = 1.76`) | — |
-
-   - **Non-conservative stability mirage:** On `48xs`, the true 50/50 broad bimodal spray is linearly **unstable** ($\alpha_{1T} = +0.00181$), while its exact SMD surrogate predicts marginal neutrality (`-0.00013` cosine / `-0.00092` peak) and its mass-mean surrogate predicts strong stability (`-0.01117`). On `1R`, the SMD surrogate overpredicts linear damping by **`2.29×`** (`-0.07365` vs. `-0.03218`, **`4.00×`** false 32-unit attenuation). Across every grid (`32xs`, `48xs`, `64xs`, and continuum Richardson $\infty$), true bimodal is strictly **more unstable** than both monodisperse surrogates.
-3. **Matched $A_0 = 0$ Floor-Subtracted `48xs` Cavity Damping (True Bimodal `50/50`, 5 baffles + `5.0%` retuned tri-band + $\psi = 0.25$ feed):** Subtracting the matched baffled `A0 = 0` reference (`ref0_p_rms_end = 0.066%`) yields strong linear stabilization of both `1T` ($\alpha = -0.0405$, `32.4×` attenuation) and `1R` ($\alpha_{\text{pk}} = -0.1442$, `21.5×` attenuation).
+![Deconfounded SMD Fallacy, Cold 48xs Bell, and Hot Flame-Shift Confound](../results/fig_exp021_polydisperse_marble_smd.png)
 
 ---
 
-### Exp 3 — The Weber Secondary Breakup Paradox on Flame-Resolved `48xs` (`t = 55`, Re-Based Equilibria)
+### Exp 3 — Limiter- & $d^2$-Law-Audited Weber Secondary Breakup & Control Quench to $t = 110$
 
-Starting from a coarse-dominated spray ($f_c = 0.90, \tau_c = 5.0, k_{v,c} = 0.35, s_{\text{crit}} = 0.08$, $A_0 = 0.08$ `spin_1T`), exact re-based `48xs` simulations cleanly split Weber secondary breakup into two opposite physical regimes controlled by the daughter-to-parent vaporization ratio $\Lambda_v = k_{v,f}/k_{v,c}$:
+1. **Exp 3A — Limiter & Grid Sensitivity (`β_u = 0, A_0 = 0.08, t = 55`, Regime B `τ_f = 0.05, Λ_v = 8.0, k_brk = 120`):**
 
-| `48xs` Case ($A_0 = 0.08$ `spin_1T`, $t = 55$ bare / $t = 45$ ctrl) | $\tau_f$ | $\Lambda_v$ | $k_{\text{brk}}$ | $\beta_u$ | Final $p'_{\text{rms}}/\bar{p}$ | Peak $p_{\max}/\bar{p}$ | Peak $T_{\max}/T_b$ | Dyn. Slip $s_{\text{we}}$ | Shattered Coarse (`brk/inj`) | Max Fine Frac |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Bare No-Breakup | `0.55` | `1.0` | `0` | `0` | `6.65%` | `1.28` | `1.04` | `0.122` | `0.0%` | `9.8%` |
-| **Bare Regime A: Drag Rescue** | `0.55` | `1.0` | `120` | `0` | **`6.57%`** | `1.28` | `1.03` | `0.118` | `2.9%` | `13.0%` |
-| Bare Crossover | `0.55` | `3.0` | `120` | `0` | `8.26%` | `1.33` | `1.05` | `0.130` | `6.4%` | `13.1%` |
-| Bare Regime B ($k_{\text{brk}} = 60$) | `0.05` | `8.0` | `60` | `0` | `14.90%` | `1.63` | `1.10` | `0.190` | `14.0%` | `17.9%` |
-| **Bare Regime B: Atomization Burst** | **`0.05`** | **`8.0`** | **`120`** | **`0`** | **`19.88%`** (`20.12%` pk) | **`1.91`** | **`1.14`** | **`0.244`** | **`26.1%`** | **`30.1%`** |
-| Bare No-Breakup ($\beta_u = 15$) | `0.55` | `1.0` | `0` | `15` | `11.73%` | `1.50` | `1.08` | `0.211` | `0.0%` | `11.0%` |
-| **Bare Regime A: Drag Rescue ($\beta_u = 15$)** | **`0.55`** | **`1.0`** | **`120`** | **`15`** | **`11.07%`** | **`1.46`** | **`1.07`** | **`0.146`** (`-31%`!) | **`16.0%`** | **`50.9%`** |
-| Bare Crossover ($\beta_u = 15$) | `0.55` | `3.0` | `120` | `15` | `19.89%` | `1.90` | `1.14` | `0.243` | `27.3%` | `45.6%` |
-| **Bare Regime B: Atomization Burst ($\beta_u = 15$)** | **`0.05`** | **`8.0`** | **`120`** | **`15`** | **`25.64%`** | **`2.26`** | **`1.16`** | **`0.320`** | **`32.0%`** | **`34.2%`** |
-| **Controlled `48xs` Regime B ($A_0 = 0.08$)** | `0.05` | `8.0` | `120` | `0` | **`0.20%`** (quenched!) | `1.24` | `1.03` | `0.110` | **`0.23%`** | `1.7%` |
-| **Controlled `48xs` Regime B ($A_0 = 0.08$)** | `0.05` | `8.0` | `120` | `15` | **`0.28%`** (quenched!) | `1.25` | `1.04` | `0.112` | **`0.15%`** | `1.7%` |
-| **Controlled `48xs` Regime B ($A_0 = 0.14$)** | `0.05` | `8.0` | `120` | `15` | **`0.98%`** (beat rebound; `8.5×` cut) | `1.44` | `1.06` | `0.163` | `2.22%` | `4.8%` |
-| Controlled `32xs` Regime B ($A_0 = 0.14$) | `0.05` | `8.0` | `120` | `15` | `0.22%` | `1.39` | `1.06` | `0.158` | `1.60%` | `3.9%` |
+| Grid & Limiter | Base $x_f$ | Final $p'_{\text{rms}}$ | `[45, 55]` Mean | Slope $d\ln p/dt$ | Shattered (`brk/inj`) | Peak $p_{\max}/\bar{p}$ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `48xs van Leer` (no breakup) | `0.2996` | `6.65%` | `6.57%` | `+0.0057` | `0.0%` | `1.28` |
+| **`48xs van Leer` (breakup)** | `0.2946` | **`19.88%`** | **`17.67%`** | **`+0.0314`** | **`26.1%`** | **`1.91`** |
+| **`64xs van Leer` (breakup)** | `0.2932` | **`16.36%`** | **`12.50%`** | **`+0.0728`** | **`16.4%`** | **`1.72`** |
+| **`48xs minmod` (no breakup)** | `0.2741` | **`0.78%`** | `0.94%` | **`-0.0390`** | `0.0%` | `1.23` |
+| **`48xs minmod` (breakup)** | `0.2694` | **`0.77%`** | `0.91%` | **`-0.0390`** | **`0.1%`** | `1.23` |
+| **`32xs van Leer` (breakup)** | `0.2864` | **`0.50%`** | `0.69%` | **`-0.0556`** | **`0.1%`** | `1.20` |
 
-![The Weber Secondary Breakup Paradox on 48xs](../results/fig_exp021_weber_breakup_paradox.png)
+   Secondary breakup is a **conditional nonlinear amplifier**: when the bare chamber is already unstable (`48xs`/`64xs van Leer`), shattering amplifies growth violently; when diffusive `minmod` (`Δx_f = -0.025`) or coarse `32xs` stabilizes the bare flame, acoustic slip stays below $s_{\text{crit}}$ (`brk = 0.1%`) and breakup never ignites.
 
-**Physical Takeaway:**
-- **Regime A ($\Lambda_v = 1.0, \tau_f = 0.55$, drag-only control):** Shattering `16.0%` of coarse droplets into $\tau_f = 0.55$ daughters cuts dynamic slip by **`-31%`** (`0.211 → 0.146`) and attenuates the $\beta_u = 15$ runaway (`11.73% → 11.07%`; `6.65% → 6.57%` at $\beta_u = 0$).
-- **Regime B ($\Lambda_v = 8.0, \tau_f = 0.05$, physical $d^2$-law vaporization scaling):** Even at **$\beta_u = 0$ (zero Ranz–Marshall slip vaporization!)**, Weber breakup ignites an **autocatalytic atomization-burst runaway** (`6.65% → 19.88%`, `p_max = 1.91 p̄`, shattering `26.1%` of injected coarse mass), and at $\beta_u = 15$ drives `25.64%` RMS / `2.26 p̄` (`32.0%` shattered, unsaturated and still accelerating at `t = 55`).
-- **Control-Package Quench & High-Bomb Scope:** Against $A_0 = 0.08$, the 5-baffle + `5.0%` cavity + $\psi = 0.25$ feed package kills transverse acoustic velocity before the Weber shattering cascade can self-sustain (`brk/inj = 0.15–0.23%`), quenching Regime B to **`0.20%` ($\beta_u = 0$) and `0.28%` ($\beta_u = 15$)** (`92–101×` below bare). Under a severe $A_0 = 0.14$ bomb on `48xs`, initial impact triggers a brief shattering spike (`peak_brk_rate = 0.164`, `brk = 2.22%`), and `p_rms` drops `8.5×` from `8.36%` down to a `0.3–2.7%` low-frequency beat (`0.98%` at `t = 45`; cleanly `0.22%` on `32xs`) — long-horizon behavior beyond `t = 45` for `A0 >= 0.14` remains an explicit scope boundary.
+2. **Exp 3B — Exact $d^2$-Law Scaling ($\Lambda_v = \tau_c/\tau_f$) vs. $t = 100$ Constant-$k_v$ Drag Ablation (`48xs van Leer, A_0 = 0.08`):**
 
----
+| `48xs` Bare Case | $\tau_f$ | $\Lambda_v$ | $\beta_u$ | $t_{\text{eval}}$ | Final $p'_{\text{rms}}$ | Late Window Mean | Slope $d\ln p/dt$ | Shattered | Peak $p_{\max}/\bar{p}$ |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| No Breakup | `0.55` | `1.0` | `0` | `55 / 100` | `6.65% / 8.38%` | `6.57% / 8.13%` | `+0.0057 / +0.0045` | `0.0%` | `1.28 / 1.33` |
+| Const-$k_v$ Drag Ablation (non-$d^2$) | `0.55` | `1.0` | `0` | `55 / 100` | `6.57% / 7.91%` | `6.48% / 7.71%` | `+0.0056 / +0.0025` | `2.9% / 7.5%` | `1.28 / 1.31` |
+| **Exact $d^2$-Law ($\tau_f = 0.55$)** | **`0.55`** | **`9.09`** | **`0`** | **`55`** | **`22.76%`** | **`20.36%`** | **`+0.0260`** | **`30.6%`** | **`2.11`** |
+| **Exact $d^2$-Law ($\tau_f = 0.05$)** | **`0.05`** | **`100.0`** | **`0`** | **`55`** | **`20.73%`** (`30.48%` pk) | **`23.13%`** | **`+0.0143`** | **`58.7%`** | **`4.61`** |
+| No Breakup ($\beta_u = 15$) | `0.55` | `1.0` | `15` | `100` | `35.82%` | `28.08%` | `+0.0230` | `0.0%` | `3.51` |
+| Const-$k_v$ Drag Ablation ($\beta_u = 15$) | `0.55` | `1.0` | `15` | `100` | `25.25%` | `21.08%` | `+0.0192` | `38.9%` | `2.27` |
 
-### Exp 4 — Coupled-Path Brownian $\Delta t$-Invariance & Stochastic Turbulence Audit Under Active Regime B Breakup
+   Under exact $d^2$-law physics ($\Lambda_v = \tau_c / \tau_f$), **no stabilizing "Drag Rescue" regime exists**: even shattering into the optimal-Stokes $\tau_f = 0.55$ daughter ($\Lambda_v = 9.09$) drives a violent `22.76%` runaway! Even the artificial constant-$k_v$ ($\Lambda_v = 1$) ablation only trims growth rate without stabilizing at `t = 100`.
 
-- **Coupled-path Brownian $\Delta t$-invariance (`32xs`, `t = 8.0`, $\Delta t_f = 2\times 10^{-4}$ vs. $\Delta t_c = 4\times 10^{-4}$, active Regime B breakup):** Pathwise relative $L^2$ discrepancy is **`0.0086%` (`8.60e-5`)**, endpoint discrepancy is **`0.0068%` (`6.75e-5`)** (`1.5348%` vs. `1.5349%`), and shattered coarse fraction matches to 3+ digits (`0.05954%` vs. `0.05949%`).
-- **Controlled Stochastic Response (`t = 35`, 5 baffles + `5.0%` cavities + $\psi = 0.25$ feed, worst-case Regime B `k_brk = 120, kv_f = 2.80, beta_u = 15`):**
-  - `32xs, σ = 0.0020` (3 seeds `11, 22, 33`): late mean `1.47%, 1.60%, 1.15%`, $p_{99} = 1.70\%\text{–}2.15\%$, trace shattering `0.02%–0.04%`.
-  - `48xs, σ = 0.0020` (seed `11`): late mean `1.82%`, $p_{99} = 2.64\%$, $p_{\max} = 1.19\,\bar{p}$, trace shattering `0.07%`.
-  - `32xs, σ = 0.0040` (seed `11`): late mean `3.04%`, $p_{99} = 4.51\%$, $p_{\max} = 1.26\,\bar{p}$, intermittent shattering `0.91%`.
-  - **`48xs, σ = 0.0040` (seed `11`):** late mean **`3.54%`**, $p_{99} = 5.39\%$, $p_{\max} = 1.39\,\bar{p}$, $s_{\text{we,peak}} = 0.157$, **intermittent turbulence-triggered Weber shattering bursts (`brk = 1.47%`, `peak_brk_rate = 0.090`, `fine_frac_max = 3.36%`)** — yet strictly bounded with **zero runaway escape** through `t = 35`!
+3. **Exp 3C — Controlled-Bell Quench (Windowed Means & $A_0 = 0.14$ Extended to $t = 110$, 5 Baffles + `5.0%` Cavities + $\psi = 0.25$ Feed):**
+   - **`48xs, A_0 = 0.08, β_u = 0` (`t = 45`):** `[35, 45]` window mean **`0.23%`** (range `0.14%–0.35%`, end `0.20%`, `brk = 0.23%`) — **`76.0×`** below bare `[45, 55]` mean (`17.67%`).
+   - **`48xs, A_0 = 0.08, β_u = 15` (`t = 45`):** `[35, 45]` window mean **`0.45%`** (range `0.19%–0.70%`, end `0.28%`, `brk = 0.15%`) — **`48.1×`** below bare `[45, 55]` mean (`21.84%`).
+   - **`48xs, A_0 = 0.14, β_u = 15` (`t = 110`):** Windowed means decay monotonically **`1.29% [35,45]` → `0.94% [50,65]` → `0.64% [65,85]` → `0.30% [90,110]`** (range `0.06%–0.45%`, end `0.34%`, `brk = 0.91%` over `[0, 110]`), **confirming slow quench with zero regrowth** (`32xs` `[35, 45]` mean `0.31%`, range `0.15%–0.59%`).
 
-![Control Stress Test and Stochastic Turbulence Audit](../results/fig_exp021_control_stochastic_audit.png)
+![Limiter Sensitivity, Exact d^2-Law Breakup, and t=100 Ablation](../results/fig_exp021_weber_breakup_paradox.png)
 
 ---
 
-## 4. Documented Caveats & Next Directions
+### Exp 4 — `48xs` Coupled-Path Brownian $\Delta t$-Invariance & 3-Seed $t = 70$ Stochastic Audit
 
-1. **Coarse-grid `32xs` extreme Regime B base residual:** `base_e3_burst_bu15_32` retained `rhs = 1.41e-2` in the coarse supersonic throat, whereas `48xs` `base_e3_burst_bu15_48` converged cleanly to `< 1e-6` — all headline breakup results use `48xs`.
-2. **High-bomb `48xs` $A_0 = 0.14$ beat rebound:** Controlled `48xs` at $A_0 = 0.14$ reduces amplitude `8.5×` (`8.36% → 0.98%`) by `t = 45` with a persistent low-frequency beat (`0.3–2.7%`); longer horizons (`t >= 100`) are needed to confirm monotonic asymptotic quench above $A_0 = 0.10$.
-3. **Next frontier (`022`):** Non-isothermal droplet heating ($T_\ell \neq T_{\text{in}}$, finite droplet thermal relaxation $\tau_T$) and real-gas supercritical EOS (Peng–Robinson compressibility & enthalpy departure), plus smooth $C^1$ limiters to remove discrete flame-front locking.
+- **Coupled-path Brownian $\Delta t$-invariance on converged `48xs` base (`dt_f = 2e-4` vs. `dt_c = 4e-4`, near CFL `~5e-4`, `t = 8.0`, active Regime B breakup):** `rel_L2 = 8.46e-5` (`0.0085%`), `rel_end = 4.82e-5` (`0.0048%`, `1.8379%` vs `1.8379%`), `brk_frac = 0.07318%` vs `0.07315%`.
+- **Unforced `32xs` base-residual floor check (`base_e3_burst_bu15_32`, `rhs = 1.41e-2`):** Late `[17.5, 35]` mean is `0.087%` (`5–8%` of `σ = 0.0020` levels `1.15%–1.60%` across 3 seeds).
+- **`48xs` Stochastic Audit (`σ = 0.0020` to `t = 35`; 3-seed `σ = 0.0040` to `t = 70`, controlled bell under Regime B `k_brk = 120, kv_f = 2.80, β_u = 15`):**
+  - `σ = 0.0020` (`seed 11`, `t = 35`): `[17.5, 35]` mean `1.82%`, $p_{99} = 2.64\%$, `brk = 0.07%`.
+  - **`σ = 0.0040` (`t = 70`, 3 seeds):**
+    - `seed 11`: window means `3.50% [15,35] → 3.98% [35,55] → 3.01% [55,70]`, max `5.79%`, $p_{99} = 5.73\%$, `p_max = 1.39 p̄`, `brk = 1.56%`.
+    - **`seed 22`:** window means `3.85% [15,35] → 4.41% [35,55] → 4.91% [55,70]`, **max `8.33%`**, $p_{99} = 7.89\%$, **`p_max = 1.59 p̄`**, **`brk = 2.13%`**, `fine_frac_max = 7.06%`.
+    - **`seed 33`:** window means `2.65% [15,35] → 3.17% [35,55] → 4.61% [55,70]`, **max `7.09%`**, $p_{99} = 6.93\%$, `p_max = 1.36 p̄`, `brk = 1.28%` (drops back to `2.53%` at `t = 70`).
+  - **Honest verdict:** At $\sigma = 0.0020$, the controlled bell stays cleanly near `1.8%` with negligible shattering (`0.07%`). At strong forcing $\sigma = 0.0040$, **2 of 3 seeds (`22, 33`) exhibit large intermittent shattering excursions (`7.1%–8.3%` RMS)** with upward window-mean drift through `t = 70` — strong broadband turbulence can intermittently punch through the Weber threshold inside the controlled chamber.
+
+![Controlled Quench to t=110, 48xs Brownian Invariance, and 3-Seed Stochastic Audit](../results/fig_exp021_control_stochastic_audit.png)

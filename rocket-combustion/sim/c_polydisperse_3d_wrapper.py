@@ -32,13 +32,16 @@ def _ptr_u8(arr: np.ndarray | None):
     return _c_u8_p() if arr is None else arr.ctypes.data_as(_c_u8_p)
 
 
+def get_kernel_sha() -> str:
+    return hashlib.sha256(C_SRC_PATH.read_bytes()).hexdigest()[:12]
+
+
 def load_c_polydisperse_lib() -> ctypes.CDLL:
     global _LIB_CACHE, _LIB_TRIED
     if _LIB_TRIED and _LIB_CACHE is not None:
         return _LIB_CACHE
     _LIB_TRIED = True
-    src_bytes = C_SRC_PATH.read_bytes()
-    h = hashlib.sha256(src_bytes).hexdigest()[:12]
+    h = get_kernel_sha()
     ext = ".dylib" if sys.platform == "darwin" else ".so"
     CACHE_BUILD_DIR.mkdir(parents=True, exist_ok=True)
     lib_path = CACHE_BUILD_DIR / f"libpolydisperse3d_{h}{ext}"
@@ -56,7 +59,7 @@ def load_c_polydisperse_lib() -> ctypes.CDLL:
     lib.pd_ctx_create.argtypes = [
         _c_int, _c_int, _c_int, _c_int, _c_int,
         _c_int, _c_int, _c_int, _c_int, _c_int,
-        _c_int, _c_int, _c_int, _c_int, _c_int,
+        _c_int, _c_int, _c_int, _c_int, _c_int, _c_int,
         _c_dbl, _c_dbl, _c_dbl, _c_dbl, _c_dbl,
         _c_dbl, _c_dbl, _c_dbl, _c_dbl, _c_dbl,
         _c_dbl, _c_dbl, _c_dbl, _c_dbl, _c_dbl, _c_dbl, _c_dbl,
@@ -113,6 +116,7 @@ class PolydisperseCKernel:
         g: dict, dn_wall: np.ndarray, p_in_base: np.ndarray,
         baffle_th_face: np.ndarray, baffle_slope_zero: np.ndarray,
         wf_noise: np.ndarray | None, noise_basis: np.ndarray | None,
+        limiter_id: int = 0,
     ):
         self.lib = load_c_polydisperse_lib()
         self.nx, self.nr, self.nth = int(nx), int(nr), int(nth)
@@ -173,7 +177,7 @@ class PolydisperseCKernel:
         self.ctx = self.lib.pd_ctx_create(
             nx, nr, nth, mode_id, int(outer_wall_noslip),
             int(has_baffles), int(baffle_noslip), int(has_feed), int(f_nl), int(f_check_valve),
-            self.n_cav, int(has_noise), int(track_open_budget), int(slip_mode), int(brk_mode),
+            self.n_cav, int(has_noise), int(track_open_budget), int(slip_mode), int(brk_mode), int(limiter_id),
             float(M_c), float(g["dth"]), float(mu), float(k_th), float(D_v),
             float(sp["Theta"]), float(sp["Y_l_in"]), float(sp.get("f_c_in", 1.0)), float(Q_c), float(L_vap),
             float(sp["kv_c"]), float(sp["kv_f"]), float(sp["Arxn"]), float(sp["theta_a"]), float(sp["n_rxn"]),
