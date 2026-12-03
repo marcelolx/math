@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Open-Notebook Science Log — marcelolx/math</title>
-  <meta name="description" content="Progress log from marcelolx/math: 25 verified numerical physics & engineering entries, 16 independent cross-model peer reviews, and 3 synthesis monographs." />
+  <meta name="description" content="Progress log from marcelolx/math: 27 verified numerical physics & engineering entries, 18 independent cross-model peer reviews, and 3 synthesis monographs." />
   <style>
     :root {
       --bg: #faf9f6;
@@ -221,6 +221,7 @@
     <div class="nav">
       <a class="brand" href="./">marcelolx / math</a>
       <div class="nav-links">
+        <a href="#milestone-14">Milestone 14</a>
         <a href="#milestone-13">Milestone 13</a>
         <a href="#milestone-12">Milestone 12</a>
         <a href="#milestone-11">Milestone 11</a>
@@ -243,17 +244,49 @@
 
   <main>
     <article>
-      <div class="meta">Progress Log &middot; Updated 2026-12-02 &middot; Open-Notebook Science</div>
-      <h1>26 Verified Entries, 17 Adversarial Peer Reviews, and What Broke Along the Way</h1>
+      <div class="meta">Progress Log &middot; Updated 2026-12-03 &middot; Open-Notebook Science</div>
+      <h1>27 Verified Entries, 18 Adversarial Peer Reviews, and What Broke Along the Way</h1>
       <p class="subtitle">
         An open, reproducible computational-physics notebook across rocket combustion, plasma nozzles, and renewable power grids—where every formula is cross-checked against PDEs, archived with independent audit receipts, and gated by automated repo checks.
       </p>
 
       <div class="stats">
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Research Tracks</span></div>
-        <div class="stat"><span class="stat-num">26</span><span class="stat-lbl">Verified Entries</span></div>
-        <div class="stat"><span class="stat-num">17</span><span class="stat-lbl">Peer Reviews</span></div>
+        <div class="stat"><span class="stat-num">27</span><span class="stat-lbl">Verified Entries</span></div>
+        <div class="stat"><span class="stat-num">18</span><span class="stat-lbl">Peer Reviews</span></div>
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Syntheses</span></div>
+      </div>
+
+      <h2 id="milestone-14">Milestone 14 Update: 14-Equation 3D Polydisperse Spray, Cold-Bell SMD Damping Fallacy, Exact <em>d</em><sup>2</sup>-Law Weber Breakup Runaway &amp; Intermittent Stochastic Shattering (<code>021</code>)</h2>
+      <p>
+        <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/entries/021-3d-polydisperse-weber-breakup.md">Entry <code>021</code></a> generalizes our 3D dilute Euler&ndash;Euler solver to a <strong>14-equation 2-bin polydisperse C99 kernel</strong> (coarse bin <em>c</em> + fine bin <em>f</em> with distinct Stokes drag times &tau;<sub><em>c</em></sub> &ne; &tau;<sub><em>f</em></sub>, distinct vaporization rates <em>k</em><sub><em>v</em>,<em>f</em></sub> = &Lambda;<sub><em>v</em></sub><em>k</em><sub><em>v</em>,<em>c</em></sub>, and continuous Pilch&ndash;Erdman Weber-number secondary droplet breakup <em>m&#775;</em><sub>brk</sub> triggered above We<sub>crit</sub> = 12, plus selectable <code>van_leer</code> / <code>minmod</code> limiters and <code>KERNEL_SHA</code>-hashed deterministic caching). Verified against an independent pure-NumPy 14-equation RHS across 6 geometries to <strong><code>&le; 1.8&times;10<sup>&minus;15</sup></code></strong>, exact <code>14&rarr;10</code> &amp; bin-swap parity (<code>0.00e+00</code>), active-breakup <em>O</em>(&Delta;<em>t</em><sup>2</sup>) energy convergence from both populated (<code>4.36&times;/4.20&times;</code>) and empty fine-bin initial states (<code>4.40&times;/4.21&times;</code>), rigid-rotation torque (<code>4.8&times;10<sup>&minus;18</sup>&ndash;7.6&times;10<sup>&minus;16</sup></code>), and exact 2-bin <strong>Marble quartic dispersion</strong> (<code>0.045%&ndash;0.151%</code> in &omega;).
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-polydisperse-marble-smd.png" alt="Exact 2-bin Marble quartic showing peak-straddling SMD overprediction vs single-tail underprediction, cold frozen-chemistry 48xs bell isolating pure 2.08x 1T and 3.72x 1R SMD fallacy, and hot reacting bell showing flame-position confound and n_theta=60 instability" />
+        <figcaption>
+          <strong>Entry <code>021</code> (Exp 1 &amp; 2, hardened per Peer Review #18):</strong> Exact 2-bin Marble quartic demonstrating peak-straddling SMD false damping vs. single-tail Jensen counterexamples (0.42&ndash;0.83&times;, left), cold frozen-chemistry <code>48xs</code> bell isolating pure unconfounded <strong>2.08&times; <em>1T</em></strong> and <strong>3.72&times; <em>1R</em></strong> SMD overprediction (middle), and hot reacting bell showing flame-centroid shift (&Delta;<em>x<sub>f</sub></em> = 0.024) inverting drag ordering alongside <em>n</em><sub>&theta;</sub> = 60 instability (right).
+        </figcaption>
+      </figure>
+      <p>
+        Independent read-only <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-18-rocket-021.md"><strong>Peer Review #18</strong></a> (Claude Opus 5.5, independent full 14-eq NumPy parity + limiter / <em>d</em><sup>2</sup>-law / <em>n</em><sub>&theta;</sub> = 60 / <em>t</em> = 110 / <em>t</em> = 70 stress suite) reshaped every headline physical law. First, Jensen&rsquo;s inequality for the non-convex Marble damping curve &Phi;(<em>s</em>) = <em>s</em>/(1 + <em>s</em><sup>2</sup>) is <strong>not globally signed</strong>: SMD overpredicts damping only for <em>peak-straddling</em> bimodal sprays (such as &tau;<sub><em>c</em></sub> = 5.0, &tau;<sub><em>f</em></sub> = 0.05), whereas single-tail bimodes on the concave/asymptotic wings yield 0.42&ndash;0.83&times; <em>underprediction</em>. In the 3D hot reacting bell, replacing bimodal spray with SMD shifts the base flame centroid (&Delta;<em>x<sub>f</sub></em> = 0.024), inverting pure drag ordering (and both bimodal +0.00272 and SMD +0.00096 are unstable at <em>n</em><sub>&theta;</sub> = 60 with axial GCI &plusmn;0.027); isolating pure drag in a <strong>cold frozen-chemistry <code>48xs</code> bell</strong> cleanly recovers exact quartic ordering (<strong>2.08&times; <em>1T</em></strong>, <strong>3.72&times; <em>1R</em></strong>). Second, <strong>no stabilizing &ldquo;Regime A Drag Rescue&rdquo; exists under physical <em>d</em><sup>2</sup>-law evaporation</strong> (&Lambda;<sub><em>v</em></sub> = &tau;<sub><em>c</em></sub>/&tau;<sub><em>f</em></sub>): shattering coarse droplets into <em>either</em> the Marble peak (&tau;<sub><em>f</em></sub> = 0.55, &Lambda;<sub><em>v</em></sub> = 9.09 &rarr; <strong>22.76% RMS</strong>, <em>p</em><sub>max</sub> = 2.11<em>p&#772;</em>) <em>or</em> fine mist (&tau;<sub><em>f</em></sub> = 0.05, &Lambda;<sub><em>v</em></sub> = 100 &rarr; <strong>20.73% RMS, 30.48% peak, <em>p</em><sub>max</sub> = 4.61<em>p&#772;</em></strong>, 58.7% shattered) drives violent vapor-burst runaways because the 9&ndash;100&times; faster evaporation overwhelms Marble drag. Artificial constant-<em>k<sub>v</sub></em> (&Lambda;<sub><em>v</em></sub> = 1) ablation extended to <em>t</em> = 100 only trims growth (8.38 &rarr; 7.91% at &beta;<sub><em>u</em></sub> = 0; 35.82 &rarr; 25.25% at &beta;<sub><em>u</em></sub> = 15). Third, Weber breakup is a <strong>conditional nonlinear amplifier of an already-unstable bare flame</strong>: on <code>48xs</code> and <code>64xs</code> with <code>van_leer</code> it drives 19.88% and 16.36% runaways, whereas switching to <code>minmod</code> on <code>48xs</code> (0.77%, 0.1% shattered) or coarsening to <code>32xs</code> (0.50%, 0.1% shattered) shifts the bare flame into damped stability so breakup never ignites.
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-weber-breakup-paradox.png" alt="Limiter and grid sensitivity of bare Weber breakup runaway across 48xs van Leer, 64xs van Leer, 48xs minmod, and 32xs, exact d2-law vaporization bursts at tau_f=0.55 and 0.05, and t=100 artificial constant-kv drag ablation" />
+        <figcaption>
+          <strong>Entry <code>021</code> (Exp 3A&ndash;B, hardened per Peer Review #18):</strong> Limiter and grid sensitivity proving Weber runaway requires an unstable bare flame (<code>48xs/64xs van Leer</code> 19.88%/16.36% vs. <code>48xs minmod</code> 0.77% and <code>32xs</code> 0.50%, left), exact <em>d</em><sup>2</sup>-law pairs (&Lambda;<sub><em>v</em></sub> = 9.09, 100) disproving &ldquo;Drag Rescue&rdquo; via violent vapor bursts (middle), and artificial &Lambda;<sub><em>v</em></sub> = 1 drag ablation to <em>t</em> = 100 showing growth-rate trimming only (right).
+        </figcaption>
+      </figure>
+      <p>
+        Against this violent bare-chamber shattering, our <strong>5-baffle + 5.0% cavity + &psi; = 0.25 feed control package</strong> suppresses acoustic slip velocities below We<sub>crit</sub> = 12 (shattered mass &le; 0.2%&ndash;0.9%), cutting late [35, 45] windowed RMS by <strong>76.0&times;</strong> (&beta;<sub><em>u</em></sub> = 0: 0.23% vs. 17.61% bare) and <strong>48.1&times;</strong> (&beta;<sub><em>u</em></sub> = 15: 0.45% vs. 21.84% bare). Even a giant <em>A</em><sub>0</sub> = 0.14 bomb with &beta;<sub><em>u</em></sub> = 15 on <code>48xs</code> decays monotonically across <em>t</em> = 110 (<strong>1.29% [35, 45] &rarr; 0.94% [50, 65] &rarr; 0.64% [65, 85] &rarr; 0.30% [90, 110]</strong>, max 0.45%), confirming genuine slow quench rather than a low-amplitude limit cycle. Under broadband 3D stochastic forcing (passing <code>48xs</code> coupled-path Brownian &Delta;<em>t</em>-invariance near CFL to <code>rel_L2 = 8.46&times;10<sup>&minus;5</sup></code>), moderate noise (&sigma; = 0.0020) stays cleanly bounded with &le; 0.1% shattering (1.13&ndash;1.97%), whereas <strong>high-amplitude forcing on <code>48xs</code> (&sigma; = 0.0040, 3 seeds to <em>t</em> = 70) crosses We<sub>crit</sub> = 12 intermittently</strong> and produces multi-percent shattering excursions (seed 11: 3.01% [55, 70] / 5.79% max; <strong>seed 22: 4.91% / 8.33% max, 1.59<em>p&#772;</em>, 2.13% shattered</strong>; seed 33: 4.61% / 7.09% max)&mdash;establishing an explicit stochastic Weber-shattering floor for active-shattering sprays.
+      </p>
+      <figure>
+        <img src="assets/rocket-3d-polydisperse-control-stochastic.png" alt="Controlled 48xs quench vs bare runaway including t=110 A0=0.14 slow quench to 0.30 percent, 48xs coupled Brownian dt-invariance at 8.46e-5, and 3-seed t=70 48xs sigma=0.0040 intermittent shattering excursions up to 8.33 percent" />
+        <figcaption>
+          <strong>Entry <code>021</code> (Exp 3C &amp; 4, hardened per Peer Review #18):</strong> Controlled 5% cavity quench delivering 48&ndash;76&times; windowed RMS reduction and monotonic <em>t</em> = 110 decay of <em>A</em><sub>0</sub> = 0.14 to 0.30% (left), <code>48xs</code> coupled-path Brownian &Delta;<em>t</em>-invariance near CFL (<code>8.46&times;10<sup>&minus;5</sup></code>, middle), and 3-seed <em>t</em> = 70 stochastic audit exposing intermittent &sigma; = 0.0040 shattering excursions up to 8.33% (right).
+        </figcaption>
+      </figure>
+      <div class="callout">
+        <strong>Archived Audit Receipt &amp; Explicit Scope:</strong> Full verbatim audit archived at <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-18-rocket-021.md">Peer Review #18 (<code>021</code>, commit <code>3ef6192</code>)</a> and synthesized in <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/SYNTHESIS.md">Law #24 &amp; Dead End #23</a>. Dilute 2-bin monodisperse-per-bin spray (&phi;<sub>&ell;</sub> &ll; 1, isothermal liquid at <em>T</em><sub>in</sub>, continuous Pilch&ndash;Erdman transfer; smooth <em>C</em><sup>1</sup> limiters &amp; non-isothermal real-gas supercritical thermodynamics deferred to <code>022</code>).
       </div>
 
       <h2 id="milestone-13">Milestone 13 Update: True Dilute Two-Phase Euler&ndash;Euler Spray EOS, Finite-Stokes Drag, Slip-Velocity Runaway &amp; Controlled Quench (<code>020</code>)</h2>
@@ -738,7 +771,7 @@ uv run python plasma-nozzles/sim/exp001_mhd_kelvin_helmholtz.py
 uv run python grid-stability/sim/exp001_gfm_placement_and_saturation.py</code></pre>
 
       <p>
-        Next up: <strong>polydisperse multi-bin droplet size distributions and Weber-number secondary acoustic breakup</strong> in the 10-equation Euler&ndash;Euler bell (testing whether slip-induced droplet shattering dynamically shifts coarse sprays into the Marble-drag band or toward fine-mist instability, <code>rocket-combustion/021</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
+        Next up: <strong>non-isothermal droplet thermal inertia (<em>T</em><sub>&ell;</sub> &ne; <em>T</em><sub>in</sub>), real-gas supercritical Peng&ndash;Robinson thermodynamics, and smooth <em>C</em><sup>1</sup> TVD/WENO flux limiters</strong> to resolve discrete flame-front locking and limiter-sensitive bare stability across Entries <code>019</code>&ndash;<code>021</code> (<code>rocket-combustion/022</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
       </p>
 
       <footer>
