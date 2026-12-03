@@ -48,6 +48,7 @@ An open, general-purpose research notebook for tackling narrow, verifiable probl
 | [`018`](rocket-combustion/entries/018-3d-stokes-walls-k0-fold-noise.md) | Stretched-Grid Outer-Wall Stokes Layers, Subcritical $k=0$ Fold, Radial Outer-Wall Quench & Stochastic Flip | ✅ | [Review #15](reviews/peer-review-15-rocket-018.md) (`1f4afee`) |
 | [`019`](rocket-combustion/entries/019-3d-spray-arrhenius-bell.md) | Conserved 3-Species 2-Step Finite-Rate Gas-Phase Kinetics in the 3D Transonic Bell | ✅ | [Review #16](reviews/peer-review-16-rocket-019.md) (`79303fb`) |
 | [`020`](rocket-combustion/entries/020-3d-two-phase-euler-euler.md) | True Dilute Two-Phase Euler–Euler Spray EOS, Finite-Stokes Drag, Slip Runaway & Controlled Quench | ✅ | [Review #17](reviews/peer-review-17-rocket-020.md) (`54fbb2f`) |
+| [`021`](rocket-combustion/entries/021-3d-polydisperse-weber-breakup.md) | Polydisperse Multi-Bin Euler–Euler Spray, the SMD Acoustic-Damping Fallacy & Weber Secondary Breakup | 🟡 | Pending Review #18 |
 
 ### 2. Plasma Nozzles & MHD Propulsion ([`plasma-nozzles/`](./plasma-nozzles/) · [`SYNTHESIS.md`](./plasma-nozzles/SYNTHESIS.md))
 
