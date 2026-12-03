@@ -2,7 +2,7 @@
 
 Investigating thermoacoustic combustion instability in rocket chambers—modeling the feedback loop between acoustic pressure waves and unsteady heat release (Rayleigh criterion) to explore stabilization mechanisms, geometric damping, nonlinear triggering, and 1D/2D compressible Euler shock dynamics.
 
-> **Consolidated Monograph:** See [`SYNTHESIS.md`](./SYNTHESIS.md) for the unified quantitative design laws, documented dead ends, and verified scope across Entries `000`–`021`. Audit receipts are archived in [`../reviews/README.md`](../reviews/README.md).
+> **Consolidated Monograph:** See [`SYNTHESIS.md`](./SYNTHESIS.md) for the unified quantitative design laws, documented dead ends, and verified scope across Entries `000`–`022`. Audit receipts are archived in [`../reviews/README.md`](../reviews/README.md).
 
 ## Entries
 
@@ -30,3 +30,4 @@ Investigating thermoacoustic combustion instability in rocket chambers—modelin
 | [019-3d-spray-arrhenius-bell.md](./entries/019-3d-spray-arrhenius-bell.md) | Conserved 3-Species 2-Step Finite-Rate Gas-Phase Kinetics in the 3D Transonic Bell: Axial Flame-Resolution, $k=0$ Scope & Stochastic Audit | ✅ | [Review #16](../reviews/peer-review-16-rocket-019.md) (`79303fb`) |
 | [020-3d-two-phase-euler-euler.md](./entries/020-3d-two-phase-euler-euler.md) | True Dilute Two-Phase Euler–Euler Spray EOS, Finite-Stokes Droplet Drag, Slip-Velocity Runaway & Controlled Quench in the 3D Smooth-Bell Combustor | ✅ | [Review #17](../reviews/peer-review-17-rocket-020.md) (`54fbb2f`) |
 | [021-3d-polydisperse-weber-breakup.md](./entries/021-3d-polydisperse-weber-breakup.md) | Polydisperse Multi-Bin Euler–Euler Spray, Deconfounded SMD Acoustic-Damping Fallacy & Limiter-/$d^2$-Law-Audited Weber Secondary Breakup | ✅ | [Review #18](../reviews/peer-review-18-rocket-021.md) |
+| [022-3d-nonisothermal-spray-preheating.md](./entries/022-3d-nonisothermal-spray-preheating.md) | Non-Isothermal 3D Euler–Euler Spray: Coupled Thermo-Viscous Marble Damping, Priem–Heidmann Preheating Lag, Smooth $C^\infty$ van Albada Limiter Audit & $k = 0$ Chugging Trade-Off | 🟡 | *(pending Review #19)* |
