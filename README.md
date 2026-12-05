@@ -49,7 +49,7 @@ An open, general-purpose research notebook for tackling narrow, verifiable probl
 | [`019`](rocket-combustion/entries/019-3d-spray-arrhenius-bell.md) | Conserved 3-Species 2-Step Finite-Rate Gas-Phase Kinetics in the 3D Transonic Bell | ✅ | [Review #16](reviews/peer-review-16-rocket-019.md) (`79303fb`) |
 | [`020`](rocket-combustion/entries/020-3d-two-phase-euler-euler.md) | True Dilute Two-Phase Euler–Euler Spray EOS, Finite-Stokes Drag, Slip Runaway & Controlled Quench | ✅ | [Review #17](reviews/peer-review-17-rocket-020.md) (`54fbb2f`) |
 | [`021`](rocket-combustion/entries/021-3d-polydisperse-weber-breakup.md) | Polydisperse Multi-Bin Euler–Euler Spray, Deconfounded SMD Damping Fallacy & Limiter-/$d^2$-Audited Weber Breakup | ✅ | [Review #18](reviews/peer-review-18-rocket-021.md) |
-| [`022`](rocket-combustion/entries/022-3d-nonisothermal-spray-preheating.md) | Non-Isothermal 3D Euler–Euler Spray: Coupled Thermo-Viscous Marble Damping, Priem–Heidmann Preheating Lag & $k = 0$ Chugging Trade-Off | 🟡 | *(pending Review #19)* |
+| [`022`](rocket-combustion/entries/022-3d-nonisothermal-spray-preheating.md) | Non-Isothermal 3D Euler–Euler Spray: Coupled Marble Damping, Liquid-Loading Decomposition & Supercritical $k = 0$ Chugging | ✅ | [Review #19](reviews/peer-review-19-rocket-022.md) |
 
 ### 2. Plasma Nozzles & MHD Propulsion ([`plasma-nozzles/`](./plasma-nozzles/) · [`SYNTHESIS.md`](./plasma-nozzles/SYNTHESIS.md))
 

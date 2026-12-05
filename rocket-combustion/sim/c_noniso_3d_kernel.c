@@ -7,10 +7,10 @@
  *   - Coupled Thermo-Viscous Interphase Exchange:
  *     (1) Action-reaction Stokes momentum drag F_d = (rho_l / tau_d) * (u_l - u_g)
  *     (2) Action-reaction convective heat transfer Q_th = (rho_l * c_l / tau_T) * (T_g - T_l) * Nu_eff
- *     (3) Smooth Priem-Heidmann droplet heat-up vaporization gate f_heat(T_l; T_boil, dT_boil)
+ *     (3) Smooth vaporization-onset sigmoid f_vap(T_l; T_boil, dT_boil)
  *     (4) Exact total energy conservation: E_tot = E_g + rho_l*e_l + 0.5*rho_l*|u_l|^2 + Q_c*rho_v + H_l0*rho_l
  *   - Selectable TVD Flux Limiters (limiter_id):
- *     0 = van Leer, 1 = minmod, 2 = smooth C^inf van Albada (1982)
+ *     0 = van Leer, 1 = minmod, 2 = van Albada (1982; C^0 at a*b=0, C^inf for a*b>0)
  */
 
 #include <math.h>
@@ -43,7 +43,7 @@ static inline double tvd_limit(double a, double b, int lim_id) {
         /* minmod */
         return (a > 0.0) ? dmin(a, b) : dmax(a, b);
     } else if (lim_id == 2) {
-        /* van Albada (1982): smooth C^inf for ab > 0, no derivative corner at a == b */
+        /* van Albada (1982): C^0 at a*b=0, C^inf for a*b>0, gentler cap (1+sqrt(2))/2 */
         return ab * (a + b) / (a * a + b * b + 1e-30);
     }
     /* default lim_id == 0: van Leer */
@@ -1080,7 +1080,7 @@ double ni_max_inv_dt_c(const NonIsoCtx *c, const double *Q) {
     const double kv = c->kv, Arxn = c->Arxn, theta_a = c->theta_a, n_rxn = c->n_rxn, Q_c = c->Q_c;
     const double inv_tau = (c->tau_d > 0.0) ? (1.0 / c->tau_d) : 0.0;
     const double c_l = c->c_l, inv_tau_T = (c->tau_T > 0.0 && c_l > 0.0) ? (1.0 / c->tau_T) : 0.0;
-    const double beta_T = c->beta_T;
+    const double beta_u = c->beta_u, beta_T = c->beta_T;
     const double inv_Pbar = 1.0 / P_BAR;
     double max_inv = 0.0;
 
@@ -1121,9 +1121,14 @@ double ni_max_inv_dt_c(const NonIsoCtx *c, const double *Q) {
                     inv_dt += ((1.0 + (rl * c_l) / (rg * CV_VAL)) * inv_tau_T * nu_fac_T) / 0.35;
                 }
                 if (kv > 0.0 || Arxn > 0.0) {
+                    double sh_stiff = 1.0;
+                    if (beta_u > 0.0 && kv > 0.0) {
+                        double du = ul - ug, dv = vl - vg, dw = wl - wg;
+                        sh_stiff = 1.0 + beta_u * sqrt(du * du + dv * dv + dw * dw);
+                    }
                     double T_cl = dmax(Tg, 0.05);
                     double arg = dclip(-theta_a * (T_B / T_cl - 1.0), -40.0, 12.0);
-                    double k_ch = kv + Arxn * pow(p * inv_Pbar, n_rxn) * exp(arg) * (
+                    double k_ch = kv * sh_stiff + Arxn * pow(p * inv_Pbar, n_rxn) * exp(arg) * (
                         1.0 + theta_a * (T_B / T_cl) * (Q_c * GM1 / T_cl) * yvg
                     );
                     inv_dt += k_ch / 0.28;
@@ -1256,7 +1261,7 @@ double ni_relax_axi_block_c(
     const double kv = c->kv, Arxn = c->Arxn, theta_a = c->theta_a, n_rxn = c->n_rxn, Q_c = c->Q_c;
     const double inv_tau = (c->tau_d > 0.0) ? (1.0 / c->tau_d) : 0.0;
     const double c_l = c->c_l, inv_tau_T = (c->tau_T > 0.0 && c_l > 0.0) ? (1.0 / c->tau_T) : 0.0;
-    const double beta_T = c->beta_T;
+    const double beta_u = c->beta_u, beta_T = c->beta_T;
     const double inv_Pbar = 1.0 / P_BAR;
     double *dt_loc = (double *)malloc(ncell * sizeof(double));
     double last_rhs = 1.0;
@@ -1290,9 +1295,14 @@ double ni_relax_axi_block_c(
                     inv_dt += ((1.0 + (rl * c_l) / (rg * CV_VAL)) * inv_tau_T * nu_fac_T) / 0.35;
                 }
                 if (kv > 0.0 || Arxn > 0.0) {
+                    double sh_stiff = 1.0;
+                    if (beta_u > 0.0 && kv > 0.0) {
+                        double du = ul - ug, dv = vl - vg;
+                        sh_stiff = 1.0 + beta_u * sqrt(du * du + dv * dv);
+                    }
                     double T_cl = dmax(Tg, 0.05);
                     double arg = dclip(-theta_a * (T_B / T_cl - 1.0), -40.0, 12.0);
-                    double k_ch = kv + Arxn * pow(p * inv_Pbar, n_rxn) * exp(arg) * (
+                    double k_ch = kv * sh_stiff + Arxn * pow(p * inv_Pbar, n_rxn) * exp(arg) * (
                         1.0 + theta_a * (T_B / T_cl) * (Q_c * GM1 / T_cl) * yvg
                     );
                     inv_dt += k_ch / cfl_ch;

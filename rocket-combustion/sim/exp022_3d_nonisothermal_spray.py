@@ -1,10 +1,13 @@
-"""Entry 022: Non-Isothermal 3D Euler-Euler Spray (11-Equation C99 Kernel) —
-Coupled Thermo-Viscous Marble-Temkin-Dobbins Damping, Priem-Heidmann Droplet
-Heat-Up Vaporization Lag, Smooth C^inf van Albada Limiter Audit & Controlled Stability.
+"""Entry 022 (Hardened per Peer Review #19): Non-Isothermal 3D Euler-Euler Spray
+(11-Equation C99 Kernel) — Coupled Thermo-Viscous Marble-Temkin-Dobbins Damping,
+Smooth Vaporization-Onset Sigmoid & Matched-Z Decomposition, Limiter Audit,
+Linearly Unstable k=0 Chugging vs. Retuned-Cavity Stiff-Feed Quench, and Multi-Seed
+Long-Horizon Stochastic Ensembles.
 
 Upgrades Entry 020's 10-equation isothermal dilute two-phase Euler-Euler solver to an
 11-equation non-isothermal Euler-Euler C99 solver (c_noniso_3d_kernel.c) supporting
-three selectable TVD MUSCL limiters (0=van_leer, 1=minmod, 2=smooth C^inf van_albada):
+three selectable TVD MUSCL limiters (0=van_leer, 1=minmod, 2=van_albada [C^0 at ab=0,
+C^inf for ab>0, phi_max=1.207]):
   - Gas phase (6 conserved vars): rho_g, rho_g*u_g, rho_g*v_g, r*rho_g*w_g, E_g, rho_v
     with ideal gas EOS p = (gamma - 1)*(E_g - 0.5*rho_g*|u_g|^2) = rho_g*R*T_g.
   - Dispersed liquid phase (5 conserved vars): rho_l, rho_l*u_l, rho_l*v_l, r*rho_l*w_l,
@@ -13,29 +16,11 @@ three selectable TVD MUSCL limiters (0=van_leer, 1=minmod, 2=smooth C^inf van_al
   - Exact Conserved Thermo-Viscous Interphase Exchange:
       F_d  = (rho_l / tau_d) * (u_l - u_g),
       Q_th = (rho_l * c_l / tau_T) * (T_g - T_l) * (1 + beta_T * slip_reg),
-      w_vap = kv * rho_l * (p/P_bar)^alpha_p * (T_g/T_b)^alpha_T * Sh_eff * f_heat(T_l),
-      f_heat(T_l) = 1 / (1 + exp(-(T_l - T_boil)/dT_boil))  [when heatup_gate=1].
+      w_vap = kv * rho_l * (p/P_bar)^alpha_p * (T_g/T_b)^alpha_T * Sh_eff * f_vap(T_l),
+      f_vap(T_l) = 1 / (1 + exp(-(T_l - T_boil)/dT_boil))  [smooth vaporization-onset
+      sigmoid; f_vap(T_in=0.333) = 0.282 at T_boil=0.38, T_l not wet-bulb clamped].
     Total energy E_tot = E_g + rho_l*e_l + 0.5*rho_l*|u_l|^2 + Q_c*rho_v + H_l0*rho_l
     cancels all interphase drag, heat-transfer, vaporization, and Arrhenius sources identically.
-
-Experiment Matrix:
-  Exp 1: 11->10 bit-exact reduction, independent pure-NumPy 11-eq source parity,
-         closed uniform active-heating+vap+Arrhenius machine-precision conservation,
-         active-drag+heating+vap O(dt^2) energy convergence, periodic wavy-duct invariants,
-         uniform-T_l advection preservation, rigid-body rotation torque (nr=8..64),
-         and exact Coupled Thermo-Viscous Marble-Temkin-Dobbins Quartic Benchmark (1T & 1R).
-  Exp 2: (2A) Cold frozen-chemistry (kv=Arxn=0, Z=0.35, kappa_c=1.5) 48xs 3D smooth bell
-              isolating pure unconfounded thermal vs. Stokes vs. coupled acoustic damping.
-         (2B) Hot reacting bare 48xs & 64xs bell: pure sensible heat sink (gate=0) vs.
-              Priem-Heidmann droplet heat-up lag (gate=1, tau_T in {0.20, 0.55, 1.50})
-              plus 3-limiter audit (van_leer vs. smooth C^inf van_albada vs. minmod).
-  Exp 3: Nonlinear 48xs bare spin_1T bombs (A0=0.08, t=55) across isothermal, sensible-sink,
-         and droplet-preheating regimes (beta_u=0, 15; van_leer vs. van_albada) contrasted
-         with controlled 5-baffle + 5.0% cavity + psi=0.25 quench (A0=0.08, A0=0.14 to t=80,
-         and bulk k=0 A0=0.15 to t=80 testing slow-preheating chugging).
-  Exp 4: 48xs coupled-path Brownian dt-invariance near CFL + controlled 48xs stochastic
-         robustness (sigma=0.0020 & 0.0040, t=55) under full non-isothermal preheating
-         with convective Nusselt coupling (beta_T=10, beta_u=15).
 """
 
 from __future__ import annotations
@@ -570,11 +555,127 @@ def simulate_3d_ni_ns(
     }
 
 
+_SCRIPT_SHA_CACHE: str | None = None
+
+
+def get_script_sha() -> str:
+    """Hash all Python driver/helper files so diagnostic or solver edits invalidate stale caches."""
+    global _SCRIPT_SHA_CACHE
+    if _SCRIPT_SHA_CACHE is None:
+        h = hashlib.sha256()
+        for fname in (
+            "exp022_3d_nonisothermal_spray.py",
+            "c_noniso_3d_wrapper.py",
+            "exp021_3d_polydisperse_breakup.py",
+            "exp020_3d_two_phase_euler_euler.py",
+            "exp019_3d_spray_arrhenius_bell.py",
+        ):
+            p = SIM_DIR / fname
+            if p.exists():
+                h.update(p.read_bytes())
+        _SCRIPT_SHA_CACHE = h.hexdigest()[:12]
+    return _SCRIPT_SHA_CACHE
+
+
 def _cache_key(prefix: str, spec: dict) -> Path:
-    payload = json.dumps({"sha": get_kernel_sha(), "prefix": prefix, "spec": spec}, sort_keys=True)
+    payload = json.dumps(
+        {"sha": get_kernel_sha(), "py_sha": get_script_sha(), "prefix": prefix, "spec": spec},
+        sort_keys=True,
+    )
     h = hashlib.sha256(payload.encode()).hexdigest()[:16]
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     return CACHE_DIR / f"{prefix}_{h}.pkl"
+
+
+def fit_damped_cos_offset(ts: np.ndarray, ys: np.ndarray) -> tuple[float, float, float, float]:
+    """Offset-aware damped-cosine fit: y(t) = c0 + A * exp(alpha * (t - t0)) * cos(omega * (t - t0) + phi)."""
+    t0 = ts - ts[0]
+    dt = float(np.mean(np.diff(t0)))
+    c0_init = float(np.mean(ys))
+    yc = ys - c0_init
+    fft_v = np.abs(np.fft.rfft(yc))
+    freqs = np.fft.rfftfreq(len(yc), dt) * 2.0 * np.pi
+    w0 = float(freqs[np.argmax(fft_v[1:]) + 1]) if len(fft_v) > 2 else 0.13
+    A0 = max(float(np.max(np.abs(yc))), 1e-12)
+    sol = least_squares(
+        lambda p: p[0] + p[1] * np.exp(p[2] * t0) * np.cos(p[3] * t0 + p[4]) - ys,
+        [c0_init, A0, -0.005, max(w0, 0.04), 0.0],
+        max_nfev=800,
+    )
+    c0, _, a, w, _ = sol.x
+    denom = float(np.sum((ys - np.mean(ys)) ** 2))
+    r2 = 1.0 - float(np.sum(sol.fun ** 2)) / max(denom, 1e-30)
+    return float(a), float(abs(w)), float(c0), float(r2)
+
+
+def fit_k0_multiwindow(ts: np.ndarray, p_mean: np.ndarray) -> dict:
+    """Multi-window offset-aware k=0 eigenvalue fit over >= 2.5-3.4 oscillation periods."""
+    wins = [(20.0, 140.0), (30.0, 150.0), (40.0, 160.0), (20.0, 160.0)]
+    per_win = {}
+    alphas, omegas, r2s = [], [], []
+    for t_lo, t_hi in wins:
+        m = (ts >= t_lo) & (ts <= t_hi)
+        if np.sum(m) >= 20:
+            a, w, c0, r2 = fit_damped_cos_offset(ts[m], p_mean[m])
+            per_win[f"{int(t_lo)}_{int(t_hi)}"] = {"alpha": a, "omega": w, "c0": c0, "r2": r2}
+            alphas.append(a); omegas.append(w); r2s.append(r2)
+    w_full = per_win.get("20_160", list(per_win.values())[-1])
+    return {
+        "alpha_full": w_full["alpha"], "omega_full": w_full["omega"], "r2_full": w_full["r2"],
+        "alpha_min": float(min(alphas)), "alpha_max": float(max(alphas)),
+        "omega_min": float(min(omegas)), "omega_max": float(max(omegas)),
+        "r2_min": float(min(r2s)), "windows": per_win,
+    }
+
+
+def peak_trend_20(ts: np.ndarray, y: np.ndarray) -> list[float]:
+    """Peak |y| in consecutive 20-time-unit bins across the simulation horizon."""
+    t_max = float(ts[-1])
+    out = []
+    t0 = 0.0
+    while t0 < t_max - 1e-6:
+        m = (ts >= t0) & (ts <= t0 + 20.0 + 1e-9)
+        if np.any(m):
+            out.append(float(np.max(np.abs(y[m]))))
+        t0 += 20.0
+    return out
+
+
+def compute_local_quartic_passive_1T(base: dict) -> dict:
+    """Evaluate 1T-acoustic-energy-weighted (J1^2 * V) local Z and passive Marble-Temkin-Dobbins
+    damping across the chamber (x <= L_a) from the exact axisymmetric base."""
+    nx, nr = int(base["nx"]), int(base["nr"])
+    gb = e19.build_3d_geom(nx, nr, 1, M_c=M_C_DEF, mode="bell_smooth", x_stretch=float(base["x_stretch"]))
+    P = base["P_axi"]
+    sp = base["sp"]
+    ch = gb["xc"] <= L_A
+    V = gb["V"][ch, :, 0]
+    etac = gb["etac"]
+    j1_sq = (jv(1, S11 * etac) ** 2)[None, :]
+    W = V * j1_sq
+    W_tot = float(np.sum(W))
+    rg = np.maximum(P[0, ch, :], 1e-10)
+    p = np.maximum(P[4, ch, :], 1e-10)
+    rl = np.maximum(P[6, ch, :], 0.0)
+    Z_loc = rl / rg
+    cg_loc = np.sqrt(GAMMA * p / rg)
+    Rm_ch = gb["Rm"][ch][:, None]
+    k_loc = S11 / np.maximum(Rm_ch, 1e-6)
+    tv = float(sp["tau_d"]) if float(sp["tau_d"]) > 0.0 else 1e9
+    kc = float(sp.get("kappa_c", 0.0))
+    tT = float(sp.get("tau_T", 0.55)) if kc > 0.0 else 1e9
+    a_loc = np.zeros_like(Z_loc)
+    w_loc = np.zeros_like(Z_loc)
+    for ii in range(Z_loc.shape[0]):
+        for jj in range(Z_loc.shape[1]):
+            a_loc[ii, jj], w_loc[ii, jj] = marble_thermoviscous_root(
+                float(k_loc[ii, 0]), float(Z_loc[ii, jj]), tv, kc, tT, float(cg_loc[ii, jj])
+            )
+    return {
+        "Z_1T_weighted": float(np.sum(W * Z_loc) / W_tot),
+        "alpha_passive_local": float(np.sum(W * a_loc) / W_tot),
+        "omega_passive_local": float(np.sum(W * w_loc) / W_tot),
+    }
 
 
 def _run_base_job(job: tuple[str, dict]) -> tuple[str, dict]:
@@ -799,6 +900,8 @@ def run_exp1_verification() -> dict:
                                     sp_override=sp_bm_clean, init_type="mode_1R", A0=1e-4, t_end=14.0, dt_samp=0.08, cfl=0.28)
     a0_1T = bm_clean_1T["fit_1T"]["alpha_cos"]
     a0_1R = bm_clean_1R["fit_1R"]["alpha_cos"]
+    w0_1T = bm_clean_1T["fit_1T"]["omega"]
+    w0_1R = bm_clean_1R["fit_1R"]["omega"]
 
     bm_rows = []
     bm_cases = [
@@ -821,20 +924,52 @@ def run_exp1_verification() -> dict:
         th_a1R, th_w1R = marble_thermoviscous_root(S02, Z_bm, tv, kc, tT, 1.0)
         pde_da1T = r1T["fit_1T"]["alpha_cos"] - a0_1T
         pde_da1R = r1R["fit_1R"]["alpha_cos"] - a0_1R
+        w1T_norm_err = 100.0 * abs((r1T["fit_1T"]["omega"] / w0_1T) - (th_w1T / S11)) / (th_w1T / S11)
+        w1R_norm_err = 100.0 * abs((r1R["fit_1R"]["omega"] / w0_1R) - (th_w1R / S02)) / (th_w1R / S02)
         bm_rows.append({
             "case": cname, "tau_v": tv, "kappa_c": kc, "tau_T": tT,
             "th_a1T": th_a1T, "pde_da1T": pde_da1T, "da1T_err": abs(pde_da1T - th_a1T),
-            "th_w1T": th_w1T, "pde_w1T": r1T["fit_1T"]["omega"], "w1T_rel_pct": 100.0 * abs(r1T["fit_1T"]["omega"] - th_w1T) / th_w1T,
+            "th_w1T": th_w1T, "pde_w1T": r1T["fit_1T"]["omega"],
+            "w1T_rel_pct": 100.0 * abs(r1T["fit_1T"]["omega"] - th_w1T) / th_w1T,
+            "w1T_norm_rel_pct": w1T_norm_err,
             "th_a1R": th_a1R, "pde_da1R": pde_da1R, "da1R_err": abs(pde_da1R - th_a1R),
-            "th_w1R": th_w1R, "pde_w1R": r1R["fit_1R"]["omega"], "w1R_rel_pct": 100.0 * abs(r1R["fit_1R"]["omega"] - th_w1R) / th_w1R,
+            "th_w1R": th_w1R, "pde_w1R": r1R["fit_1R"]["omega"],
+            "w1R_rel_pct": 100.0 * abs(r1R["fit_1R"]["omega"] - th_w1R) / th_w1R,
+            "w1R_norm_rel_pct": w1R_norm_err,
         })
-    out["marble_bm_clean_a0"] = {"1T": a0_1T, "1R": a0_1R}
+    # Radial grid convergence for coup_tT055 across nr = 14, 20, 28 (Checklist #14)
+    nr_conv = []
+    th_a1T_c, th_w1T_c = marble_thermoviscous_root(S11, Z_bm, 0.55, 1.5, 0.55, 1.0)
+    th_a1R_c, th_w1R_c = marble_thermoviscous_root(S02, Z_bm, 0.55, 1.5, 0.55, 1.0)
+    sp_coup = dict(NI_DEF, Theta=1.0, Y_l_in=Y_l_bm, kv=0.0, Arxn=0.0, tau_d=0.55, kappa_c=1.5, tau_T=0.55, limiter="van_albada")
+    for nr_v in (14, 20, 28):
+        rc1T = simulate_3d_ni_ns(4, nr_v, 40, mode="closed", x_stretch=0.0, Re=np.inf, outer_wall_noslip=False,
+                                 sp_override=sp_bm_clean, init_type="stand_1T", A0=1e-4, t_end=16.0, dt_samp=0.10, cfl=0.28)
+        rc1R = simulate_3d_ni_ns(4, nr_v, 16, mode="closed", x_stretch=0.0, Re=np.inf, outer_wall_noslip=False,
+                                 sp_override=sp_bm_clean, init_type="mode_1R", A0=1e-4, t_end=14.0, dt_samp=0.08, cfl=0.28)
+        rp1T = simulate_3d_ni_ns(4, nr_v, 40, mode="closed", x_stretch=0.0, Re=np.inf, outer_wall_noslip=False,
+                                 sp_override=sp_coup, init_type="stand_1T", A0=1e-4, t_end=16.0, dt_samp=0.10, cfl=0.28)
+        rp1R = simulate_3d_ni_ns(4, nr_v, 16, mode="closed", x_stretch=0.0, Re=np.inf, outer_wall_noslip=False,
+                                 sp_override=sp_coup, init_type="mode_1R", A0=1e-4, t_end=14.0, dt_samp=0.08, cfl=0.28)
+        da1T_nr = rp1T["fit_1T"]["alpha_cos"] - rc1T["fit_1T"]["alpha_cos"]
+        da1R_nr = rp1R["fit_1R"]["alpha_cos"] - rc1R["fit_1R"]["alpha_cos"]
+        nr_conv.append({
+            "nr": nr_v,
+            "1T_da_err": abs(da1T_nr - th_a1T_c),
+            "1T_w_raw_pct": 100.0 * abs(rp1T["fit_1T"]["omega"] - th_w1T_c) / th_w1T_c,
+            "1T_w_norm_pct": 100.0 * abs((rp1T["fit_1T"]["omega"] / rc1T["fit_1T"]["omega"]) - (th_w1T_c / S11)) / (th_w1T_c / S11),
+            "1R_da_err": abs(da1R_nr - th_a1R_c),
+            "1R_w_raw_pct": 100.0 * abs(rp1R["fit_1R"]["omega"] - th_w1R_c) / th_w1R_c,
+            "1R_w_norm_pct": 100.0 * abs((rp1R["fit_1R"]["omega"] / rc1R["fit_1R"]["omega"]) - (th_w1R_c / S02)) / (th_w1R_c / S02),
+        })
+    out["marble_bm_clean_a0"] = {"1T": a0_1T, "1R": a0_1R, "w0_1T": w0_1T, "w0_1R": w0_1R}
     out["marble_bm"] = bm_rows
-    max_w_err = max(max(r["w1T_rel_pct"], r["w1R_rel_pct"]) for r in bm_rows)
+    out["marble_nr_conv"] = nr_conv
+    max_w_norm = max(max(r["w1T_norm_rel_pct"], r["w1R_norm_rel_pct"]) for r in bm_rows)
     max_a_err = max(max(r["da1T_err"], r["da1R_err"]) for r in bm_rows)
     print(f"  Exp 1 done: red10={out['red10_rhs_diff']:.2e}, src11={out['numpy_11eq_source_rel_err']:.2e}, "
           f"O(dt^2)={out['active_odt2_ratios'][0]:.2f}x/{out['active_odt2_ratios'][1]:.2f}x, "
-          f"unif_Tl={out['uniform_Tl_advection_err']:.2e}, Marble max_w={max_w_err:.3f}%, max_da={max_a_err:.4f}")
+          f"unif_Tl={out['uniform_Tl_advection_err']:.2e}, Marble norm_w={max_w_norm:.3f}%, max_da={max_a_err:.4f}")
     return out
 
 
@@ -849,15 +984,16 @@ def main():
     Z_cold = 0.35
     Y_l_cold = Z_cold / (1.0 + Z_cold)
     base_specs: dict[str, dict] = {
-        # Cold frozen-chemistry 48xs bases (Theta=1.0 -> T_in = T_b = 0.80, zero flame confound!)
+        # Cold frozen-chemistry 48xs bases (Theta=1.0 -> T_in=0.80, no flame confound; actual Z_ch recorded!)
         "cold48_clean":   dict(nx=48, nr=14, sp_override=dict(Theta=1.0, Y_l_in=0.0, kv=0.0, Arxn=0.0, tau_d=0.0, kappa_c=0.0, tau_T=0.0)),
         "cold48_isodrag": dict(nx=48, nr=14, sp_override=dict(Theta=1.0, Y_l_in=Y_l_cold, kv=0.0, Arxn=0.0, tau_d=0.55, kappa_c=0.0, tau_T=0.55)),
         "cold48_pureth":  dict(nx=48, nr=14, sp_override=dict(Theta=1.0, Y_l_in=Y_l_cold, kv=0.0, Arxn=0.0, tau_d=1e8, kappa_c=1.5, tau_T=0.55)),
         "cold48_coupled": dict(nx=48, nr=14, sp_override=dict(Theta=1.0, Y_l_in=Y_l_cold, kv=0.0, Arxn=0.0, tau_d=0.55, kappa_c=1.5, tau_T=0.55)),
-        # Hot reacting 48xs bases across limiters (van_leer, van_albada, minmod) & thermal regimes
-        "hot48_iso_vl":       dict(nx=48, nr=14, sp_override=dict(kappa_c=0.0, heatup_gate=0, limiter="van_leer")),
-        "hot48_iso_va":       dict(nx=48, nr=14, sp_override=dict(kappa_c=0.0, heatup_gate=0, limiter="van_albada")),
-        "hot48_iso_mm":       dict(nx=48, nr=14, sp_override=dict(kappa_c=0.0, heatup_gate=0, limiter="minmod")),
+        # Hot reacting 48xs bases across limiters, 2x2 matched-Z decomposition & thermal regimes
+        "hot48_iso_vl":        dict(nx=48, nr=14, sp_override=dict(kappa_c=0.0, heatup_gate=0, limiter="van_leer")),
+        "hot48_iso_va":        dict(nx=48, nr=14, sp_override=dict(kappa_c=0.0, heatup_gate=0, limiter="van_albada")),
+        "hot48_iso_mm":        dict(nx=48, nr=14, sp_override=dict(kappa_c=0.0, heatup_gate=0, limiter="minmod")),
+        "hot48_iso_matchZ_vl": dict(nx=48, nr=14, sp_override=dict(kappa_c=0.0, heatup_gate=0, kv=0.143, limiter="van_leer")),
         "hot48_sink_tT055_vl": dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=0, limiter="van_leer")),
         "hot48_sink_tT055_va": dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=0, limiter="van_albada")),
         "hot48_gate_tT020_vl": dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.20, heatup_gate=1, limiter="van_leer")),
@@ -865,22 +1001,29 @@ def main():
         "hot48_gate_tT055_va": dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, limiter="van_albada")),
         "hot48_gate_tT055_mm": dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, limiter="minmod")),
         "hot48_gate_tT150_vl": dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=1.50, heatup_gate=1, limiter="van_leer")),
-        # Matched beta_u=15 (& beta_T=10) hot reacting 48xs bases for Exp 3 & Exp 4
-        "hot48_iso_bu15_vl":       dict(nx=48, nr=14, sp_override=dict(kappa_c=0.0, heatup_gate=0, beta_u=15.0, limiter="van_leer")),
-        "hot48_sink_tT055_bu15_vl": dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=0, beta_u=15.0, limiter="van_leer")),
-        "hot48_gate_tT055_bu15_vl": dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, beta_u=15.0, limiter="van_leer")),
-        "hot48_gate_tT055_bu15_va": dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, beta_u=15.0, limiter="van_albada")),
-        "hot48_gate_tT150_bu15_vl": dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=1.50, heatup_gate=1, beta_u=15.0, limiter="van_leer")),
+        # Matched beta_u=15/25 (& beta_T=10) hot reacting 48xs bases for Exp 3 & Exp 4
+        "hot48_iso_bu15_vl":             dict(nx=48, nr=14, sp_override=dict(kappa_c=0.0, heatup_gate=0, beta_u=15.0, limiter="van_leer")),
+        "hot48_iso_bu25_vl":             dict(nx=48, nr=14, sp_override=dict(kappa_c=0.0, heatup_gate=0, beta_u=25.0, limiter="van_leer")),
+        "hot48_iso_matchZ_bu15_vl":      dict(nx=48, nr=14, sp_override=dict(kappa_c=0.0, heatup_gate=0, kv=0.143, beta_u=15.0, limiter="van_leer")),
+        "hot48_sink_tT055_bu15_vl":      dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=0, beta_u=15.0, limiter="van_leer")),
+        "hot48_gate_tT055_bu15_vl":      dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, beta_u=15.0, limiter="van_leer")),
+        "hot48_gate_tT055_bu15_va":      dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, beta_u=15.0, limiter="van_albada")),
+        "hot48_gate_tT055_bu25_vl":      dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, beta_u=25.0, limiter="van_leer")),
+        "hot48_gate_tT150_bu15_vl":      dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=1.50, heatup_gate=1, beta_u=15.0, limiter="van_leer")),
         "hot48_gate_tT055_bu15_bT10_vl": dict(nx=48, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, beta_u=15.0, beta_T=10.0, limiter="van_leer")),
-        # 64xs axial refinement bases (van_leer & smooth van_albada)
+        # Like-for-like 64xs axial refinement bases (isothermal AND heated, van_leer & van_albada; Checklist #8)
+        "hot64_iso_vl":        dict(nx=64, nr=14, sp_override=dict(kappa_c=0.0, heatup_gate=0, limiter="van_leer")),
+        "hot64_iso_va":        dict(nx=64, nr=14, sp_override=dict(kappa_c=0.0, heatup_gate=0, limiter="van_albada")),
         "hot64_gate_tT055_vl": dict(nx=64, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, limiter="van_leer")),
         "hot64_gate_tT055_va": dict(nx=64, nr=14, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, limiter="van_albada")),
-        # Priem-Heidmann droplet-preheating blowout cliff scan (T_boil = 0.36..0.48 at tau_T=0.55)
-        "cliff_Tb036": dict(nx=48, nr=14, t_max=250.0, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, T_boil=0.36, limiter="van_leer")),
-        "cliff_Tb040": dict(nx=48, nr=14, t_max=250.0, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, T_boil=0.40, limiter="van_leer")),
-        "cliff_Tb042": dict(nx=48, nr=14, t_max=250.0, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, T_boil=0.42, limiter="van_leer")),
-        "cliff_Tb045": dict(nx=48, nr=14, t_max=250.0, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, T_boil=0.45, limiter="van_leer")),
-        "cliff_Tb048": dict(nx=48, nr=14, t_max=250.0, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, T_boil=0.48, limiter="van_leer")),
+        # Converged blowout cliff scan to t_max=1200, rhs_tol=1e-9 (Checklist #6)
+        "cliff_Tb036": dict(nx=48, nr=14, t_max=1200.0, rhs_tol=1e-9, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, T_boil=0.36, limiter="van_leer")),
+        "cliff_Tb040": dict(nx=48, nr=14, t_max=1200.0, rhs_tol=1e-9, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, T_boil=0.40, limiter="van_leer")),
+        "cliff_Tb042": dict(nx=48, nr=14, t_max=1200.0, rhs_tol=1e-9, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, T_boil=0.42, limiter="van_leer")),
+        "cliff_Tb045": dict(nx=48, nr=14, t_max=1200.0, rhs_tol=1e-9, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, T_boil=0.45, limiter="van_leer")),
+        "cliff_Tb046": dict(nx=48, nr=14, t_max=1200.0, rhs_tol=1e-9, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, T_boil=0.46, limiter="van_leer")),
+        "cliff_Tb047": dict(nx=48, nr=14, t_max=1200.0, rhs_tol=1e-9, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, T_boil=0.47, limiter="van_leer")),
+        "cliff_Tb048": dict(nx=48, nr=14, t_max=1200.0, rhs_tol=1e-9, sp_override=dict(kappa_c=1.5, tau_T=0.55, heatup_gate=1, T_boil=0.48, limiter="van_leer")),
     }
     print(f"[Bases] Relaxing {len(base_specs)} matched global-dt axisymmetric 11-eq bases across 10 workers...")
     bases: dict[str, dict] = {}
@@ -889,18 +1032,21 @@ def main():
         for f in as_completed(futs):
             k, b = f.result()
             bases[k] = b
-    for k in ("hot48_iso_vl", "hot48_sink_tT055_vl", "hot48_gate_tT020_vl", "hot48_gate_tT055_vl",
-              "hot48_gate_tT055_va", "hot48_gate_tT055_mm", "hot48_gate_tT150_vl",
-              "hot64_gate_tT055_vl", "hot64_gate_tT055_va"):
+    for k in ("hot48_iso_vl", "hot48_iso_matchZ_vl", "hot48_sink_tT055_vl", "hot48_gate_tT055_vl",
+              "hot64_iso_vl", "hot64_gate_tT055_vl", "cliff_Tb045", "cliff_Tb046", "cliff_Tb047", "cliff_Tb048"):
         b = bases[k]
-        print(f"  base {k:24s}: rhs={b['rhs_max']:.2e}, x_f={b['x_f']:.4f}, x_boil={b['x_boil']:.4f}, n90={b['n90']}, rl_ex={b['rl_exit_frac']:.3f}")
+        print(f"  base {k:24s}: rhs={b['rhs_max']:.2e}, x_f={b['x_f']:.4f}, Z_ch={b['Z_ch']:.4f}, p_ch={b['p_ch_mean']:.4f}, T_end={b['T_core_end']:.4f}")
 
     # =========================================================================
-    # Build 34-Run 3D Simulation Suite (Exp 2, Exp 3, Exp 4)
+    # Build Hardened 66-Run 3D Simulation Suite (All 17 Review #19 Items)
     # =========================================================================
-    # Control package matching Entries 019-021: 5 partial-span no-slip baffles + 5.0% cavities + psi=0.25
-    CAV_5PCT = [
+    # Detuned (isothermal wH=1.69) vs. Retuned (heated wH=1.45) 5.0% cavity packages (Checklist #10)
+    CAV_5PCT_DET = [
         dict(n_cav=5, beta=0.035, wH=1.69, xiH=0.075, sigma_o=0.24, r_lo=0.72, r_hi=1.00, sector_clip=True, nonlinear=True),
+        dict(n_cav=1, beta=0.015, wH=3.50, xiH=0.075, sigma_o=0.14, r_lo=0.00, r_hi=0.42, sector_clip=False, nonlinear=True),
+    ]
+    CAV_5PCT_RET = [
+        dict(n_cav=5, beta=0.035, wH=1.45, xiH=0.075, sigma_o=0.24, r_lo=0.72, r_hi=1.00, sector_clip=True, nonlinear=True),
         dict(n_cav=1, beta=0.015, wH=3.50, xiH=0.075, sigma_o=0.14, r_lo=0.00, r_hi=0.42, sector_clip=False, nonlinear=True),
     ]
 
@@ -918,17 +1064,18 @@ def main():
         full_cfg.update(cfg)
         sim_jobs.append((name, full_cfg, b["P_axi"], {"base": base_key}))
 
-    # --- Exp 2A: Cold Frozen-Chemistry 48xs Bell (8 runs: clean/isodrag/pureth/coupled x 1T/1R) ---
+    # --- Exp 2A: Cold Frozen-Chemistry 48xs Bell (8 runs: no flame confound; actual Z_ch recorded) ---
     for bk, tag in [("cold48_clean", "clean"), ("cold48_isodrag", "isodrag"),
                     ("cold48_pureth", "pureth"), ("cold48_coupled", "coupled")]:
         add_sim(f"e2a_cold48_{tag}_1T", bk, dict(init_type="spin_1T", A0=1e-4, t_end=16.0, dt_samp=0.12))
         add_sim(f"e2a_cold48_{tag}_1R", bk, dict(init_type="mode_1R", A0=1e-4, t_end=14.0, dt_samp=0.10))
 
-    # --- Exp 2B: Hot Reacting Bare Linear 1T (11 runs: 3 limiters x iso/sink/gate + tau_T sweep + 64xs) ---
-    for bk, tag in [
+    # --- Exp 2B: Hot Reacting Bare Linear 1T (18 runs: 2x2 matched-Z + 3 limiters + like-for-like 64xs + nth60 + eq_drift) ---
+    exp2b_pairs = [
         ("hot48_iso_vl", "48_iso_vl"),
         ("hot48_iso_va", "48_iso_va"),
         ("hot48_iso_mm", "48_iso_mm"),
+        ("hot48_iso_matchZ_vl", "48_iso_matchZ_vl"),
         ("hot48_sink_tT055_vl", "48_sink_tT055_vl"),
         ("hot48_sink_tT055_va", "48_sink_tT055_va"),
         ("hot48_gate_tT020_vl", "48_gate_tT020_vl"),
@@ -936,79 +1083,92 @@ def main():
         ("hot48_gate_tT055_va", "48_gate_tT055_va"),
         ("hot48_gate_tT055_mm", "48_gate_tT055_mm"),
         ("hot48_gate_tT150_vl", "48_gate_tT150_vl"),
+        ("hot64_iso_vl", "64_iso_vl"),
+        ("hot64_iso_va", "64_iso_va"),
         ("hot64_gate_tT055_vl", "64_gate_tT055_vl"),
         ("hot64_gate_tT055_va", "64_gate_tT055_va"),
-    ]:
+    ]
+    for bk, tag in exp2b_pairs:
         add_sim(f"e2b_lin_{tag}", bk, dict(init_type="spin_1T", A0=1e-4, t_end=18.0, dt_samp=0.15, track_open_budget=(tag == "48_gate_tT055_vl")))
-    # Azimuthal refinement (n_theta=60) + unforced A0=0 equilibrium drift check on 48xs
     add_sim("e2b_lin_48_nth60_iso_vl", "hot48_iso_vl", dict(nth=60, init_type="spin_1T", A0=1e-4, t_end=18.0, dt_samp=0.15))
     add_sim("e2b_lin_48_nth60_gate_vl", "hot48_gate_tT055_vl", dict(nth=60, init_type="spin_1T", A0=1e-4, t_end=18.0, dt_samp=0.15))
     add_sim("e2b_eq_drift_48_gate_vl", "hot48_gate_tT055_vl", dict(init_type="none", A0=0.0, t_end=18.0, dt_samp=0.20))
 
-    # --- Exp 3: Nonlinear Bare Bombs vs. Controlled 5-Baffle + 5.0% Cavity + psi=0.25 Quench (11 runs) ---
-    for bk, tag in [
-        ("hot48_iso_vl", "bare_iso_bu0_vl"),
-        ("hot48_iso_bu15_vl", "bare_iso_bu15_vl"),
-        ("hot48_sink_tT055_bu15_vl", "bare_sink_tT055_bu15_vl"),
-        ("hot48_gate_tT055_vl", "bare_gate_tT055_bu0_vl"),
-        ("hot48_gate_tT055_bu15_vl", "bare_gate_tT055_bu15_vl"),
-        ("hot48_gate_tT055_bu15_va", "bare_gate_tT055_bu15_va"),
-        ("hot48_gate_tT150_bu15_vl", "bare_gate_tT150_bu15_vl"),
-    ]:
-        add_sim(f"e3_{tag}", bk, dict(init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25))
+    # --- Exp 3A: Bare Nonlinear Bombs (11 runs: matched-Z + beta_u=0/15/25 + A0=0.08/0.14) ---
+    bare_specs = [
+        ("e3_bare_iso_bu0_vl", "hot48_iso_vl", 0.08),
+        ("e3_bare_iso_bu15_vl", "hot48_iso_bu15_vl", 0.08),
+        ("e3_bare_iso_bu25_vl", "hot48_iso_bu25_vl", 0.08),
+        ("e3_bare_iso_matchZ_bu15_vl", "hot48_iso_matchZ_bu15_vl", 0.08),
+        ("e3_bare_sink_tT055_bu15_vl", "hot48_sink_tT055_bu15_vl", 0.08),
+        ("e3_bare_gate_tT055_bu0_vl", "hot48_gate_tT055_vl", 0.08),
+        ("e3_bare_gate_tT055_bu15_vl", "hot48_gate_tT055_bu15_vl", 0.08),
+        ("e3_bare_gate_tT055_bu15_va", "hot48_gate_tT055_bu15_va", 0.08),
+        ("e3_bare_gate_tT055_bu25_vl", "hot48_gate_tT055_bu25_vl", 0.08),
+        ("e3_bare_gate_tT055_bu15_A14_vl", "hot48_gate_tT055_bu15_vl", 0.14),
+        ("e3_bare_gate_tT150_bu15_vl", "hot48_gate_tT150_bu15_vl", 0.08),
+    ]
+    for nm, bk, amp in bare_specs:
+        add_sim(nm, bk, dict(init_type="spin_1T", A0=amp, t_end=55.0, dt_samp=0.25))
 
-    # Controlled 5-baffle + 5.0% cavity + psi=0.25 stress suite
-    add_sim("e3_ctrl_gate_tT055_A08", "hot48_gate_tT055_bu15_vl",
-            dict(init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.25))
-    add_sim("e3_ctrl_gate_tT150_A08", "hot48_gate_tT150_bu15_vl",
-            dict(init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.25))
-    add_sim("e3_ctrl_gate_tT055_A14_t80", "hot48_gate_tT055_bu15_vl",
-            dict(init_type="spin_1T", A0=0.14, t_end=80.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.25))
-    add_sim("e3_ctrl_gate_tT150_k0_t80", "hot48_gate_tT150_bu15_vl",
-            dict(init_type="bulk_k0", A0=0.15, t_end=80.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.25))
-    # Priem-Heidmann k=0 chugging feed-stiffening bracket (psi = 0.25 -> 0.45 -> 0.65)
-    add_sim("e3_ctrl_lin_k0_psi025", "hot48_gate_tT055_bu15_vl",
-            dict(init_type="bulk_k0", A0=1e-3, t_end=60.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.25))
-    add_sim("e3_ctrl_lin_k0_psi045", "hot48_gate_tT055_bu15_vl",
-            dict(init_type="bulk_k0", A0=1e-3, t_end=60.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.45))
-    add_sim("e3_ctrl_lin_k0_psi065", "hot48_gate_tT055_bu15_vl",
-            dict(init_type="bulk_k0", A0=1e-3, t_end=60.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.65))
-    add_sim("e3_ctrl_gate_tT055_psi045_A08", "hot48_gate_tT055_bu15_vl",
-            dict(init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.45))
-    add_sim("e3_ctrl_gate_tT055_psi065_A08", "hot48_gate_tT055_bu15_vl",
-            dict(init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.65))
-    add_sim("e3_ctrl_gate_tT150_psi065_k0_t80", "hot48_gate_tT150_bu15_vl",
-            dict(init_type="bulk_k0", A0=0.15, t_end=80.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.65))
+    # --- Exp 3B: Cavity Retuning Audit (wH=1.69 detuned vs. wH=1.45 retuned; Checklist #10) ---
+    add_sim("e3_ctrl_lin1T_det169", "hot48_gate_tT055_bu15_vl",
+            dict(init_type="spin_1T", A0=1e-4, t_end=18.0, dt_samp=0.15, n_baffles=5, cav_spec=CAV_5PCT_DET, feed_psi=0.65))
+    add_sim("e3_ctrl_lin1T_ret145", "hot48_gate_tT055_bu15_vl",
+            dict(init_type="spin_1T", A0=1e-4, t_end=18.0, dt_samp=0.15, n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=0.65))
+    add_sim("e3_ctrl_A08_psi065_det169", "hot48_gate_tT055_bu15_vl",
+            dict(init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_DET, feed_psi=0.65))
+    add_sim("e3_ctrl_A08_psi065_ret145", "hot48_gate_tT055_bu15_vl",
+            dict(init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=0.65))
 
-    # --- Exp 4: 48xs Coupled-Path Brownian Invariance + Controlled Stochastic Robustness (4 runs) ---
-    # Note: dW_seq not JSON-serializable in cache key, so pass via key_extra tag instead!
+    # --- Exp 3C: Multi-Period (t=160, >=3 periods) Linear k=0 Stability Bracket (Checklist #1, #2, #4) ---
+    for psi_v in (0.25, 0.30, 0.35, 0.45, 0.65):
+        pt = f"{int(round(psi_v * 100)):03d}"
+        add_sim(f"e3_lin_k0_tT055_psi{pt}", "hot48_gate_tT055_bu15_vl",
+                dict(init_type="bulk_k0", A0=1e-3, t_end=160.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=psi_v))
+    for psi_v in (0.25, 0.35, 0.45, 0.65):
+        pt = f"{int(round(psi_v * 100)):03d}"
+        add_sim(f"e3_lin_k0_tT150_psi{pt}", "hot48_gate_tT150_bu15_vl",
+                dict(init_type="bulk_k0", A0=1e-3, t_end=160.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=psi_v))
+
+    # --- Exp 3D: Long-Horizon (t=160) Nonlinear Controlled Runs (Checklist #3) ---
+    add_sim("e3_ctrl_tT055_psi025_A08_t160", "hot48_gate_tT055_bu15_vl",
+            dict(init_type="spin_1T", A0=0.08, t_end=160.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=0.25))
+    add_sim("e3_ctrl_tT055_psi025_A14_t160", "hot48_gate_tT055_bu15_vl",
+            dict(init_type="spin_1T", A0=0.14, t_end=160.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=0.25))
+    add_sim("e3_ctrl_tT150_psi025_k0_t160", "hot48_gate_tT150_bu15_vl",
+            dict(init_type="bulk_k0", A0=0.15, t_end=160.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=0.25))
+    add_sim("e3_ctrl_tT150_psi065_k0_t160", "hot48_gate_tT150_bu15_vl",
+            dict(init_type="bulk_k0", A0=0.15, t_end=160.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=0.65))
+    add_sim("e3_ctrl_tT055_psi065_A14_t160", "hot48_gate_tT055_bu15_vl",
+            dict(init_type="spin_1T", A0=0.14, t_end=160.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=0.65))
+
+    # --- Exp 4: Coupled-Path Brownian + Multi-Seed Long-Horizon (t=200) Stochastic Ensembles (Checklist #9) ---
     b_st = bases["hot48_gate_tT055_bu15_bT10_vl"]
     sim_jobs.append((
         "e4_cp48_fine",
         dict(nx=48, nr=14, nth=40, sp_override=b_st["sp"], init_type="none", A0=0.0, t_end=4.0, dt_samp=0.10,
-             fixed_dt=2.5e-4, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.25,
+             fixed_dt=2.5e-4, n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=0.65,
              noise_spec=dict(sigma=0.0020, dW_seq=dW_f)),
-        b_st["P_axi"], {"base": "hot48_gate_tT055_bu15_bT10_vl", "cp": "fine_2.5e-4_4242"},
+        b_st["P_axi"], {"base": "hot48_gate_tT055_bu15_bT10_vl", "cp": "fine_2.5e-4_4242_ret"},
     ))
     sim_jobs.append((
         "e4_cp48_coarse",
         dict(nx=48, nr=14, nth=40, sp_override=b_st["sp"], init_type="none", A0=0.0, t_end=4.0, dt_samp=0.10,
-             fixed_dt=5.0e-4, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.25,
+             fixed_dt=5.0e-4, n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=0.65,
              noise_spec=dict(sigma=0.0020, dW_seq=dW_c)),
-        b_st["P_axi"], {"base": "hot48_gate_tT055_bu15_bT10_vl", "cp": "coarse_5.0e-4_4242"},
+        b_st["P_axi"], {"base": "hot48_gate_tT055_bu15_bT10_vl", "cp": "coarse_5.0e-4_4242_ret"},
     ))
-    add_sim("e4_stoch48_s0020", "hot48_gate_tT055_bu15_bT10_vl",
-            dict(init_type="none", A0=0.0, t_end=55.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.25,
-                 noise_spec=dict(sigma=0.0020, seed=11)))
-    add_sim("e4_stoch48_s0040", "hot48_gate_tT055_bu15_bT10_vl",
-            dict(init_type="none", A0=0.0, t_end=55.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.25,
-                 noise_spec=dict(sigma=0.0040, seed=22)))
-    add_sim("e4_stoch48_psi065_s0020", "hot48_gate_tT055_bu15_bT10_vl",
-            dict(init_type="none", A0=0.0, t_end=55.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.65,
-                 noise_spec=dict(sigma=0.0020, seed=11)))
-    add_sim("e4_stoch48_psi065_s0040", "hot48_gate_tT055_bu15_bT10_vl",
-            dict(init_type="none", A0=0.0, t_end=55.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT, feed_psi=0.65,
-                 noise_spec=dict(sigma=0.0040, seed=22)))
+    for psi_v in (0.25, 0.65):
+        pt = f"{int(round(psi_v * 100)):03d}"
+        for sd in (11, 22, 33):
+            add_sim(f"e4_stoch48_psi{pt}_s0040_sd{sd}", "hot48_gate_tT055_bu15_bT10_vl",
+                    dict(init_type="none", A0=0.0, t_end=200.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=psi_v,
+                         noise_spec=dict(sigma=0.0040, seed=sd)))
+    for sd in (11, 22, 33):
+        add_sim(f"e4_stoch48_psi065_s0020_sd{sd}", "hot48_gate_tT055_bu15_bT10_vl",
+                dict(init_type="none", A0=0.0, t_end=160.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=0.65,
+                     noise_spec=dict(sigma=0.0020, seed=sd)))
 
     # Sort heaviest first (t_end * nx)
     def _cost(job):
@@ -1016,7 +1176,7 @@ def main():
         return float(cfg["t_end"]) * int(cfg["nx"]) * (1.2 if cfg.get("cav_spec") else 1.0)
     sim_jobs.sort(key=_cost, reverse=True)
 
-    print(f"[Runner] Dispatching {len(sim_jobs)} 3D 11-eq simulations across 10 workers (heaviest first)...")
+    print(f"[Runner] Dispatching {len(sim_jobs)} hardened 3D 11-eq simulations across 10 workers (heaviest first)...")
     sims: dict[str, dict] = {}
     with ProcessPoolExecutor(max_workers=10) as ex:
         futs = {ex.submit(_run_sim_wrapped_top, job): job[0] for job in sim_jobs}
@@ -1026,44 +1186,50 @@ def main():
             sims[name] = res
             done_n += 1
             a1t = res["fit_1T"].get("alpha_cos", 0.0)
-            print(f"  [{done_n:2d}/{len(sim_jobs)}] {name:30s}: p_late={res['p_rms_late']:6.2f}%, "
+            print(f"  [{done_n:2d}/{len(sim_jobs)}] {name:34s}: p_late={res['p_rms_late']:6.2f}%, "
                   f"p_max={res['p_max_global']:4.2f}, a1T={a1t:+.4f}, Tl_end={res['Tl_ch_end']:.3f} "
                   f"(elapsed {time.time() - t0_wall:5.0f}s)", flush=True)
 
     # =========================================================================
-    # Assemble Deterministic Metrics JSON (zero wall_s, allow_nan=False)
+    # Assemble Hardened Deterministic Metrics JSON (zero wall_s, allow_nan=False)
     # =========================================================================
     cp_f, cp_c = sims["e4_cp48_fine"], sims["e4_cp48_coarse"]
     cp_rel_L2 = float(np.linalg.norm(cp_f["p_rms"] - cp_c["p_rms"]) / max(np.linalg.norm(cp_f["p_rms"]), 1e-12))
     cp_rel_end = float(abs(cp_f["p_end"] - cp_c["p_end"]) / max(cp_f["p_end"], 1e-12))
 
-    # Cold 48xs damping increments
+    # Exp 2A: Cold 48xs bell with actual base p_ch, T_core, Z_ch & Z_ch-normalized damping (Checklist #7)
     c0_1T = sims["e2a_cold48_clean_1T"]["fit_1T"]["alpha_cos"]
     c0_1R = sims["e2a_cold48_clean_1R"]["fit_1R"]["alpha_cos"]
     exp2a = {}
-    for tag in ("clean", "isodrag", "pureth", "coupled"):
+    for bk, tag in [("cold48_clean", "clean"), ("cold48_isodrag", "isodrag"),
+                    ("cold48_pureth", "pureth"), ("cold48_coupled", "coupled")]:
+        b = bases[bk]
         r1T = sims[f"e2a_cold48_{tag}_1T"]
         r1R = sims[f"e2a_cold48_{tag}_1R"]
+        da1T = r1T["fit_1T"]["alpha_cos"] - c0_1T
+        da1R = r1R["fit_1R"]["alpha_cos"] - c0_1R
+        Zc = b["Z_ch"]
+        loc_q = compute_local_quartic_passive_1T(b)
         exp2a[tag] = {
+            "rhs_max": b["rhs_max"], "p_ch_mean": b["p_ch_mean"], "T_core_end": b["T_core_end"],
+            "Tl_ch_end": r1T["Tl_ch_end"], "Z_ch": Zc,
             "1T_alpha": r1T["fit_1T"]["alpha_cos"], "1T_omega": r1T["fit_1T"]["omega"],
-            "1T_r2": r1T["fit_1T"]["r2"], "1T_da": r1T["fit_1T"]["alpha_cos"] - c0_1T,
+            "1T_r2": r1T["fit_1T"]["r2"], "1T_da": da1T,
+            "1T_da_per_Z": (da1T / Zc) if Zc > 1e-6 else 0.0,
             "1R_alpha": r1R["fit_1R"]["alpha_cos"], "1R_omega": r1R["fit_1R"]["omega"],
-            "1R_r2": r1R["fit_1R"]["r2"], "1R_da": r1R["fit_1R"]["alpha_cos"] - c0_1R,
+            "1R_r2": r1R["fit_1R"]["r2"], "1R_da": da1R,
+            "1R_da_per_Z": (da1R / Zc) if Zc > 1e-6 else 0.0,
+            "local_quartic_1T": loc_q,
         }
 
+    # Exp 2B: Hot reacting bases with local-quartic passive decomposition & like-for-like spreads (Checklist #5, #8)
     exp2b = {}
-    for bk, tag in [
-        ("hot48_iso_vl", "48_iso_vl"), ("hot48_iso_va", "48_iso_va"), ("hot48_iso_mm", "48_iso_mm"),
-        ("hot48_sink_tT055_vl", "48_sink_tT055_vl"), ("hot48_sink_tT055_va", "48_sink_tT055_va"),
-        ("hot48_gate_tT020_vl", "48_gate_tT020_vl"), ("hot48_gate_tT055_vl", "48_gate_tT055_vl"),
-        ("hot48_gate_tT055_va", "48_gate_tT055_va"), ("hot48_gate_tT055_mm", "48_gate_tT055_mm"),
-        ("hot48_gate_tT150_vl", "48_gate_tT150_vl"),
-        ("hot64_gate_tT055_vl", "64_gate_tT055_vl"), ("hot64_gate_tT055_va", "64_gate_tT055_va"),
-    ]:
+    for bk, tag in exp2b_pairs:
         b = bases[bk]; r = sims[f"e2b_lin_{tag}"]
         exp2b[tag] = {
             "rhs_max": b["rhs_max"], "x_f": b["x_f"], "x_boil": b["x_boil"], "n90": b["n90"],
             "Z_ch": b["Z_ch"], "rl_exit_frac": b["rl_exit_frac"],
+            "local_quartic_1T": compute_local_quartic_passive_1T(b),
             "fit_1T": r["fit_1T"], "open_m_err": r["open_m_err"], "open_E_err": r["open_E_err"],
         }
     exp2b["48_nth60_iso_vl"] = {"fit_1T": sims["e2b_lin_48_nth60_iso_vl"]["fit_1T"]}
@@ -1072,71 +1238,145 @@ def main():
         "p_end": sims["e2b_eq_drift_48_gate_vl"]["p_end"],
         "p_rms_max": float(np.max(sims["e2b_eq_drift_48_gate_vl"]["p_rms"])),
     }
+    # Explicit like-for-like limiter & axial spreads (Checklist #8)
+    iso_3 = [exp2b[k]["fit_1T"]["alpha_cos"] for k in ("48_iso_vl", "48_iso_va", "48_iso_mm")]
+    gat_3 = [exp2b[k]["fit_1T"]["alpha_cos"] for k in ("48_gate_tT055_vl", "48_gate_tT055_va", "48_gate_tT055_mm")]
+    exp2b_summary = {
+        "spread_3lim_iso": float(max(iso_3) - min(iso_3)),
+        "spread_3lim_gate": float(max(gat_3) - min(gat_3)),
+        "spread_VL_vA_iso_48": float(abs(exp2b["48_iso_vl"]["fit_1T"]["alpha_cos"] - exp2b["48_iso_va"]["fit_1T"]["alpha_cos"])),
+        "spread_VL_vA_gate_48": float(abs(exp2b["48_gate_tT055_vl"]["fit_1T"]["alpha_cos"] - exp2b["48_gate_tT055_va"]["fit_1T"]["alpha_cos"])),
+        "spread_VL_vA_iso_64": float(abs(exp2b["64_iso_vl"]["fit_1T"]["alpha_cos"] - exp2b["64_iso_va"]["fit_1T"]["alpha_cos"])),
+        "spread_VL_vA_gate_64": float(abs(exp2b["64_gate_tT055_vl"]["fit_1T"]["alpha_cos"] - exp2b["64_gate_tT055_va"]["fit_1T"]["alpha_cos"])),
+        "axial_shift_48_64_iso_vl": float(exp2b["64_iso_vl"]["fit_1T"]["alpha_cos"] - exp2b["48_iso_vl"]["fit_1T"]["alpha_cos"]),
+        "axial_shift_48_64_gate_vl": float(exp2b["64_gate_tT055_vl"]["fit_1T"]["alpha_cos"] - exp2b["48_gate_tT055_vl"]["fit_1T"]["alpha_cos"]),
+        "decomp_obs_iso_to_gate": float(exp2b["48_gate_tT055_vl"]["fit_1T"]["alpha_cos"] - exp2b["48_iso_vl"]["fit_1T"]["alpha_cos"]),
+        "decomp_obs_iso_to_matchZ": float(exp2b["48_iso_matchZ_vl"]["fit_1T"]["alpha_cos"] - exp2b["48_iso_vl"]["fit_1T"]["alpha_cos"]),
+        "decomp_obs_matchZ_to_gate": float(exp2b["48_gate_tT055_vl"]["fit_1T"]["alpha_cos"] - exp2b["48_iso_matchZ_vl"]["fit_1T"]["alpha_cos"]),
+        "decomp_obs_iso_to_sink": float(exp2b["48_sink_tT055_vl"]["fit_1T"]["alpha_cos"] - exp2b["48_iso_vl"]["fit_1T"]["alpha_cos"]),
+        "decomp_passive_local_iso_to_gate": float(exp2b["48_gate_tT055_vl"]["local_quartic_1T"]["alpha_passive_local"]
+                                                  - exp2b["48_iso_vl"]["local_quartic_1T"]["alpha_passive_local"]),
+    }
+
+    # Converged blowout cliff (Checklist #6)
     blowout_cliff = []
     for Tb_v, bk in [(0.36, "cliff_Tb036"), (0.38, "hot48_gate_tT055_vl"), (0.40, "cliff_Tb040"),
-                     (0.42, "cliff_Tb042"), (0.45, "cliff_Tb045"), (0.48, "cliff_Tb048")]:
+                     (0.42, "cliff_Tb042"), (0.45, "cliff_Tb045"), (0.46, "cliff_Tb046"),
+                     (0.47, "cliff_Tb047"), (0.48, "cliff_Tb048")]:
         bc = bases[bk]
         blowout_cliff.append({
-            "T_boil": Tb_v, "rhs_max": bc["rhs_max"], "x_f": bc["x_f"], "x_boil": bc["x_boil"],
-            "n90": bc["n90"], "p_ch_mean": bc["p_ch_mean"], "T_core_end": bc["T_core_end"],
+            "T_boil": Tb_v, "t_final": bc["t_final"], "rhs_max": bc["rhs_max"],
+            "x_f": bc["x_f"], "x_boil": bc["x_boil"], "n90": bc["n90"],
+            "p_ch_mean": bc["p_ch_mean"], "T_core_end": bc["T_core_end"],
             "rl_exit_frac": bc["rl_exit_frac"],
         })
 
-    exp3 = {}
-    for name in [
-        "e3_bare_iso_bu0_vl", "e3_bare_iso_bu15_vl", "e3_bare_sink_tT055_bu15_vl",
-        "e3_bare_gate_tT055_bu0_vl", "e3_bare_gate_tT055_bu15_vl", "e3_bare_gate_tT055_bu15_va",
-        "e3_bare_gate_tT150_bu15_vl",
-        "e3_ctrl_gate_tT055_A08", "e3_ctrl_gate_tT150_A08",
-        "e3_ctrl_gate_tT055_A14_t80", "e3_ctrl_gate_tT150_k0_t80",
-        "e3_ctrl_lin_k0_psi025", "e3_ctrl_lin_k0_psi045", "e3_ctrl_lin_k0_psi065",
-        "e3_ctrl_gate_tT055_psi045_A08", "e3_ctrl_gate_tT055_psi065_A08", "e3_ctrl_gate_tT150_psi065_k0_t80",
-    ]:
-        r = sims[name]
-        ts_r = r["ts"]
-        w60_80 = (ts_r >= 60.0) & (ts_r <= 80.0)
-        w_m = ts_r >= max(ts_r[-1] - 25.0, 20.0)
-        k0_share = float(np.mean(r["p_mean"][w_m] ** 2) / max(float(np.mean(r["p_rms"][w_m] ** 2)), 1e-16))
-        entry_d = {
+    # Exp 3: Bare, Cavity Retuning, Multi-Period Linear k=0 & Long-Horizon Nonlinear (Checklist #1-#5, #10, m5)
+    exp3_bare = {}
+    for nm, _, _ in bare_specs:
+        r = sims[nm]
+        w_m = r["ts"] >= 30.0
+        k0_s = float(np.mean(r["p_mean"][w_m] ** 2) / max(float(np.mean(r["p_rms"][w_m] ** 2)), 1e-16))
+        exp3_bare[nm] = {
             "p_end": r["p_end"], "p_rms_35_45": r["p_rms_35_45"], "p_rms_late": r["p_rms_late"],
             "p_rms_late_max": r["p_rms_late_max"], "p_max_global": r["p_max_global"],
-            "p_rms_60_80": float(np.mean(r["p_rms"][w60_80])) if np.any(w60_80) else r["p_rms_late"],
-            "k0_share_pct": 100.0 * k0_share,
-            "Tl_ch_end": r["Tl_ch_end"], "Tg_ch_end": r["Tg_ch_end"],
+            "k0_share_pct": 100.0 * k0_s, "Tl_ch_end": r["Tl_ch_end"],
         }
-        if "lin_k0" in name:
-            mk = (ts_r >= 10.0) & (ts_r <= 58.0)
-            ak0, wk0, r2k0 = e21.fit_damped_cos(ts_r[mk], r["p_mean"][mk])
-            entry_d["fit_k0"] = {"alpha_cos": ak0, "omega": wk0, "r2": r2k0}
-        exp3[name] = entry_d
 
-    def _stoch_summary(name: str) -> dict:
+    exp3_retune = {}
+    for nm in ("e3_ctrl_lin1T_det169", "e3_ctrl_lin1T_ret145", "e3_ctrl_A08_psi065_det169", "e3_ctrl_A08_psi065_ret145"):
+        r = sims[nm]
+        exp3_retune[nm] = {
+            "p_end": r["p_end"], "p_rms_late": r["p_rms_late"], "p_rms_35_45": r["p_rms_35_45"],
+            "fit_1T": r["fit_1T"],
+        }
+
+    exp3_lin_k0 = {}
+    for tT_tag, psi_list in [("tT055", (0.25, 0.30, 0.35, 0.45, 0.65)), ("tT150", (0.25, 0.35, 0.45, 0.65))]:
+        for psi_v in psi_list:
+            pt = f"{int(round(psi_v * 100)):03d}"
+            nm = f"e3_lin_k0_{tT_tag}_psi{pt}"
+            r = sims[nm]
+            exp3_lin_k0[nm] = {
+                "tau_T": 0.55 if tT_tag == "tT055" else 1.50, "psi": psi_v,
+                "fit_k0_offset": fit_k0_multiwindow(r["ts"], r["p_mean"]),
+                "p_mean_peak_20": peak_trend_20(r["ts"], r["p_mean"]),
+            }
+
+    exp3_ctrl_long = {}
+    for nm in ("e3_ctrl_tT055_psi025_A08_t160", "e3_ctrl_tT055_psi025_A14_t160",
+               "e3_ctrl_tT150_psi025_k0_t160", "e3_ctrl_tT150_psi065_k0_t160",
+               "e3_ctrl_tT055_psi065_A14_t160"):
+        r = sims[nm]
+        ts_r = r["ts"]
+        w_last40 = ts_r >= 120.0
+        k0_s = float(np.mean(r["p_mean"][w_last40] ** 2) / max(float(np.mean(r["p_rms"][w_last40] ** 2)), 1e-16))
+        exp3_ctrl_long[nm] = {
+            "p_end": r["p_end"], "p_rms_120_160": float(np.mean(r["p_rms"][w_last40])),
+            "p_max_global": r["p_max_global"], "k0_share_pct": 100.0 * k0_s,
+            "p_mean_peak_20": peak_trend_20(ts_r, r["p_mean"]),
+            "p_rms_peak_20": peak_trend_20(ts_r, r["p_rms"]),
+            "Tl_ch_end": r["Tl_ch_end"],
+        }
+
+    # Exp 4: Multi-Seed Long-Horizon Stationary Stochastic Ensembles + PSD peak (Checklist #9)
+    def _stoch_long(name: str, t_stat: float) -> dict:
         r = sims[name]
-        w_m = r["ts"] >= 25.0
-        k0_s = float(np.mean(r["p_mean"][w_m] ** 2) / max(float(np.mean(r["p_rms"][w_m] ** 2)), 1e-16))
+        ts_r = r["ts"]
+        m_st = ts_r >= t_stat
+        pm = r["p_mean"][m_st]
+        pr = r["p_rms"][m_st]
+        dt_s = float(np.mean(np.diff(ts_r[m_st])))
+        yc = pm - np.mean(pm)
+        fft_v = np.abs(np.fft.rfft(yc)) ** 2 / max(len(yc), 1)
+        freqs = np.fft.rfftfreq(len(yc), dt_s) * 2.0 * np.pi
+        ipk = int(np.argmax(fft_v[1:]) + 1) if len(fft_v) > 2 else 0
+        k0_s = float(np.mean(pm ** 2) / max(float(np.mean(pr ** 2)), 1e-16))
         return {
-            "p_end": r["p_end"], "p_rms_late": r["p_rms_late"],
-            "p_rms_late_max": r["p_rms_late_max"], "p_max_global": r["p_max_global"],
+            "p_end": r["p_end"],
+            "p_rms_stat_mean": float(np.mean(pr)),
+            "p_rms_stat_max": float(np.max(pr)),
+            "p_rms_time_rms": float(np.sqrt(np.mean(pr ** 2))),
+            "p_max_global": r["p_max_global"],
             "k0_share_pct": 100.0 * k0_s,
+            "psd_omega_peak": float(freqs[ipk]),
+            "rms_bins_40": [float(np.mean(r["p_rms"][(ts_r >= a) & (ts_r <= a + 40.0)])) for a in range(0, int(ts_r[-1]), 40)],
+        }
+
+    ens_p25_s4 = {f"sd{sd}": _stoch_long(f"e4_stoch48_psi025_s0040_sd{sd}", 100.0) for sd in (11, 22, 33)}
+    ens_p65_s4 = {f"sd{sd}": _stoch_long(f"e4_stoch48_psi065_s0040_sd{sd}", 100.0) for sd in (11, 22, 33)}
+    ens_p65_s2 = {f"sd{sd}": _stoch_long(f"e4_stoch48_psi065_s0020_sd{sd}", 80.0) for sd in (11, 22, 33)}
+
+    def _ens_stats(ens: dict) -> dict:
+        vals = [v["p_rms_stat_mean"] for v in ens.values()]
+        maxs = [v["p_rms_stat_max"] for v in ens.values()]
+        return {
+            "mean": float(np.mean(vals)), "std": float(np.std(vals, ddof=1)),
+            "min": float(np.min(vals)), "max": float(np.max(vals)),
+            "peak_max_mean": float(np.mean(maxs)), "seeds": ens,
         }
 
     exp4 = {
         "cp48_rel_L2": cp_rel_L2, "cp48_rel_end": cp_rel_end,
         "cp48_fine_end": cp_f["p_end"], "cp48_coarse_end": cp_c["p_end"],
-        "s0020_psi025": _stoch_summary("e4_stoch48_s0020"),
-        "s0040_psi025": _stoch_summary("e4_stoch48_s0040"),
-        "s0020_psi065": _stoch_summary("e4_stoch48_psi065_s0020"),
-        "s0040_psi065": _stoch_summary("e4_stoch48_psi065_s0040"),
+        "psi025_s0040_t200": _ens_stats(ens_p25_s4),
+        "psi065_s0040_t200": _ens_stats(ens_p65_s4),
+        "psi065_s0020_t160": _ens_stats(ens_p65_s2),
     }
 
     metrics = {
         "entry": "022",
         "kernel_sha": get_kernel_sha(),
+        "script_sha": get_script_sha(),
         "exp1": exp1,
         "exp2a_cold48": exp2a,
         "exp2b_hot_limiters": exp2b,
+        "exp2b_summary": exp2b_summary,
         "exp2b_blowout_cliff": blowout_cliff,
-        "exp3_nonlinear": exp3,
+        "exp3_bare": exp3_bare,
+        "exp3_retune": exp3_retune,
+        "exp3_lin_k0": exp3_lin_k0,
+        "exp3_ctrl_long": exp3_ctrl_long,
         "exp4_stochastic": exp4,
     }
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -1146,15 +1386,16 @@ def main():
     print(f"[Metrics] Saved deterministic {mpath} (allow_nan=False, zero wall_s OK!)")
 
     # =========================================================================
-    # Generate 3 Publication-Grade Figures (zero markdown backticks in titles!)
+    # Generate 3 Hardened Publication-Grade Figures (zero backticks in titles!)
     # =========================================================================
-    plt.rcParams.update({"font.size": 9.5, "axes.grid": True, "grid.alpha": 0.28, "figure.dpi": 150})
+    plt.rcParams.update({"font.size": 9.3, "axes.grid": True, "grid.alpha": 0.28, "figure.dpi": 150})
 
-    # Figure 1: Coupled Thermo-Viscous Marble Quartic Benchmark & Cold 48xs Bell
-    fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.4))
-    ax = axes[0]
+    # Figure 1: Coupled Thermo-Viscous Marble Quartic Benchmark & Cold 48xs Bell (Z_ch-normalized)
+    fig, axes = plt.subplots(1, 3, figsize=(14.6, 4.4))
+    Z_bm = 0.35
     tT_grid = np.logspace(-2, 1.3, 180)
-    a_th_1T = [-marble_thermoviscous_root(S11, Z_bm := 0.35, 1e8, 1.5, tt)[0] for tt in tT_grid]
+    ax = axes[0]
+    a_th_1T = [-marble_thermoviscous_root(S11, Z_bm, 1e8, 1.5, tt)[0] for tt in tT_grid]
     a_cp_1T = [-marble_thermoviscous_root(S11, Z_bm, 0.55, 1.5, tt)[0] for tt in tT_grid]
     a_v_1T = -marble_thermoviscous_root(S11, Z_bm, 0.55, 0.0, 0.55)[0]
     ax.semilogx(tT_grid, a_th_1T, "C0-", lw=2.0, label="Pure thermal (exact cubic)")
@@ -1166,9 +1407,9 @@ def main():
         elif r["case"].startswith("coup"):
             ax.plot(r["tau_T"], -r["pde_da1T"], "s", color="C3", ms=6.5, mec="k", mew=0.6)
     ax.set_xlabel(r"Thermal relaxation time $\tau_T$")
-    ax.set_ylabel(r"1T attenuation $-\Delta\alpha$ (Z = 0.35, $\kappa_c$ = 1.5)")
+    ax.set_ylabel(r"1T attenuation $-\Delta\alpha$ ($Z = 0.35, \kappa_c = 1.5$)")
     ax.set_title("1T Marble-Temkin-Dobbins Quartic vs. 3D PDE")
-    ax.legend(fontsize=8, loc="center right")
+    ax.legend(fontsize=7.8, loc="center right")
 
     ax = axes[1]
     a_th_1R = [-marble_thermoviscous_root(S02, Z_bm, 1e8, 1.5, tt)[0] for tt in tT_grid]
@@ -1183,138 +1424,145 @@ def main():
         elif r["case"].startswith("coup"):
             ax.plot(r["tau_T"], -r["pde_da1R"], "s", color="C3", ms=6.5, mec="k", mew=0.6)
     ax.set_xlabel(r"Thermal relaxation time $\tau_T$")
-    ax.set_ylabel(r"1R attenuation $-\Delta\alpha$ (Z = 0.35, $\kappa_c$ = 1.5)")
+    ax.set_ylabel(r"1R attenuation $-\Delta\alpha$ ($Z = 0.35, \kappa_c = 1.5$)")
     ax.set_title("1R Marble-Temkin-Dobbins Quartic vs. 3D PDE")
-    ax.legend(fontsize=8, loc="center right")
+    ax.legend(fontsize=7.8, loc="center right")
 
     ax = axes[2]
     tags_c = ["isodrag", "pureth", "coupled"]
-    lbls_c = ["Isothermal\nDrag Only", "Pure Thermal\n(No Drag)", "Coupled\nDrag + Thermal"]
+    lbls_c = [f"Iso Drag\n(Z={exp2a['isodrag']['Z_ch']:.2f})",
+              f"Pure Thermal\n(Z={exp2a['pureth']['Z_ch']:.2f})",
+              f"Coupled\n(Z={exp2a['coupled']['Z_ch']:.2f})"]
     x_pos = np.arange(len(tags_c))
     w_bar = 0.34
-    da1t_c = [-exp2a[t]["1T_da"] for t in tags_c]
-    da1r_c = [-exp2a[t]["1R_da"] for t in tags_c]
-    ax.bar(x_pos - w_bar/2, da1t_c, w_bar, color="C0", label="Cold 48xs Bell 1T")
-    ax.bar(x_pos + w_bar/2, da1r_c, w_bar, color="C3", label="Cold 48xs Bell 1R")
-    for idx_b, (v1, v2) in enumerate(zip(da1t_c, da1r_c)):
-        ax.text(idx_b - w_bar/2, v1 + 0.004, f"{v1:.3f}", ha="center", va="bottom", fontsize=8)
-        ax.text(idx_b + w_bar/2, v2 + 0.004, f"{v2:.3f}", ha="center", va="bottom", fontsize=8)
+    da1t_z = [-exp2a[t]["1T_da_per_Z"] for t in tags_c]
+    da1r_z = [-exp2a[t]["1R_da_per_Z"] for t in tags_c]
+    ax.bar(x_pos - w_bar/2, da1t_z, w_bar, color="C0", label="Cold 48xs Bell 1T (-da/Z)")
+    ax.bar(x_pos + w_bar/2, da1r_z, w_bar, color="C3", label="Cold 48xs Bell 1R (-da/Z)")
+    for idx_b, (v1, v2) in enumerate(zip(da1t_z, da1r_z)):
+        ax.text(idx_b - w_bar/2, v1 + 0.015, f"{v1:.2f}", ha="center", va="bottom", fontsize=7.8)
+        ax.text(idx_b + w_bar/2, v2 + 0.015, f"{v2:.2f}", ha="center", va="bottom", fontsize=7.8)
     ax.set_xticks(x_pos); ax.set_xticklabels(lbls_c)
-    ax.set_ylabel(r"Added bell damping $-\Delta\alpha$ vs. clean gas")
-    ax.set_title("Cold Frozen-Chemistry 48xs Bell (Z = 0.35)")
-    ax.set_ylim(0, max(da1r_c) * 1.22)
-    ax.legend(fontsize=8, loc="upper left")
+    ax.set_ylabel(r"Loading-normalized damping $-\Delta\alpha / Z_{\rm ch}$")
+    ax.set_title("Cold Frozen-Chemistry 48xs Bell (Actual Z_ch)")
+    ax.set_ylim(0, max(da1r_z) * 1.24)
+    ax.legend(fontsize=7.6, loc="upper left")
     fig.tight_layout()
     fig.savefig(OUT_DIR / "fig_exp022_thermoviscous_marble.png", dpi=150)
     plt.close(fig)
 
-    # Figure 2: Hot Reacting Droplet Preheating Profile, Thermal Lag & 3-Limiter Audit
-    fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.4))
+    # Figure 2: Converged Blowout Cliff, 2x2 Matched-Z Bare-1T Decomposition & Like-for-Like Limiters
+    fig, axes = plt.subplots(1, 3, figsize=(14.6, 4.4))
     ax = axes[0]
-    for bk, lbl, col, ls in [
-        ("hot48_gate_tT020_vl", r"Heat-up $\tau_T = 0.20$", "C2", "-"),
-        ("hot48_gate_tT055_vl", r"Heat-up $\tau_T = 0.55$", "C0", "-"),
-        ("hot48_gate_tT150_vl", r"Heat-up $\tau_T = 1.50$", "C3", "-"),
-        ("hot48_sink_tT055_vl", r"Sensible sink (no gate)", "C1", "--"),
-    ]:
-        b = bases[bk]
-        ax.plot(b["xc_ch"], b["Tl_ax"], ls, color=col, lw=2.0, label=lbl + r" ($T_\ell$)")
-    ax.plot(bases["hot48_gate_tT055_vl"]["xc_ch"], bases["hot48_gate_tT055_vl"]["Tg_ax"],
-            ":", color="k", lw=1.6, label=r"Gas $T_g$ ($\tau_T=0.55$)")
-    ax.axhline(NI_DEF["T_boil"], color="gray", ls="-.", lw=1.1, label=r"$T_{\rm boil} = 0.38$")
-    ax.set_xlabel("Axial chamber coordinate x")
-    ax.set_ylabel("Mass-averaged temperature T")
-    ax.set_title("Droplet Preheating Lag Along 48xs Smooth Bell")
-    ax.legend(fontsize=7.6, loc="lower right")
+    tb_arr = [c["T_boil"] for c in blowout_cliff]
+    xf_arr = [c["x_f"] for c in blowout_cliff]
+    pc_arr = [c["p_ch_mean"] for c in blowout_cliff]
+    ax.plot(tb_arr, xf_arr, "o-", color="C0", lw=2.0, ms=6.5, label=r"Flame centroid $x_f$ (converged)")
+    ax.axvline(0.38, color="C2", ls="--", lw=1.2, label=r"Nominal $T_{\rm boil}=0.38$")
+    ax.axvspan(0.46, 0.48, color="C3", alpha=0.14, label="Blowout cliff")
+    ax.set_xlabel(r"Sigmoid midpoint $T_{\rm boil}$ ($\Delta T = 0.05$)")
+    ax.set_ylabel(r"Flame centroid $x_f$", color="C0")
+    ax2 = ax.twinx()
+    ax2.plot(tb_arr, pc_arr, "s--", color="C3", lw=1.6, ms=5.5, label=r"Mean $\bar{p}_{\rm ch}$")
+    ax2.set_ylabel(r"Chamber mean pressure $\bar{p}_{\rm ch}$", color="C3")
+    ax2.set_ylim(0.35, 0.95)
+    ax.set_title("Converged Vaporization-Onset Blowout Cliff (t=1200)")
+    h1, l1 = ax.get_legend_handles_labels(); h2, l2 = ax2.get_legend_handles_labels()
+    ax.legend(h1 + h2, l1 + l2, fontsize=7.2, loc="center left")
 
     ax = axes[1]
-    tT_pts = [0.20, 0.55, 1.50]
-    a_gate_vl = [exp2b[k]["fit_1T"]["alpha_cos"] for k in ("48_gate_tT020_vl", "48_gate_tT055_vl", "48_gate_tT150_vl")]
-    xf_gate_vl = [exp2b[k]["x_f"] for k in ("48_gate_tT020_vl", "48_gate_tT055_vl", "48_gate_tT150_vl")]
-    ax.plot(tT_pts, a_gate_vl, "o-", color="C0", lw=2.0, ms=7, label="48xs van Leer (heat-up gate)")
-    ax.axhline(exp2b["48_iso_vl"]["fit_1T"]["alpha_cos"], color="C1", ls="--", lw=1.4, label="48xs van Leer (isothermal)")
-    ax.axhline(exp2b["48_sink_tT055_vl"]["fit_1T"]["alpha_cos"], color="C2", ls=":", lw=1.6, label="48xs van Leer (sensible sink)")
-    ax.axhline(0.0, color="k", lw=0.9, alpha=0.6)
-    ax.plot(0.55, exp2b["64_gate_tT055_vl"]["fit_1T"]["alpha_cos"], "^", color="C3", ms=8, label="64xs van Leer (gate)")
-    ax.plot(0.55, exp2b["64_gate_tT055_va"]["fit_1T"]["alpha_cos"], "D", color="C4", ms=7, label="64xs van Albada (gate)")
-    for xv, av, xfv in zip(tT_pts, a_gate_vl, xf_gate_vl):
-        ax.annotate(f"x_f={xfv:.2f}", (xv, av), textcoords="offset points", xytext=(6, 6), fontsize=7.5)
-    ax.set_xlabel(r"Droplet thermal relaxation time $\tau_T$")
-    ax.set_ylabel(r"Bare 1T linear growth rate $\alpha_{1T}$")
-    ax.set_title("Thermal Sink vs. Preheating Lag Stability Shift")
-    ax.legend(fontsize=7.3, loc="best")
+    cats = ["Iso\nZ=0.14", "Sink\nZ=0.14", "Iso MatchZ\nZ=0.29", "Sigmoid\nZ=0.29"]
+    keys_2x2 = ["48_iso_vl", "48_sink_tT055_vl", "48_iso_matchZ_vl", "48_gate_tT055_vl"]
+    obs_a = [exp2b[k]["fit_1T"]["alpha_cos"] for k in keys_2x2]
+    pas_a = [exp2b[k]["local_quartic_1T"]["alpha_passive_local"] for k in keys_2x2]
+    x_d = np.arange(len(cats))
+    ax.bar(x_d - 0.18, obs_a, 0.34, color="C0", label=r"Observed 3D PDE $\alpha_{1T}$")
+    ax.bar(x_d + 0.18, pas_a, 0.34, color="C1", alpha=0.82, label=r"Passive local-quartic $\alpha$")
+    ax.axhline(0.0, color="k", lw=0.9)
+    for idx_b, (v1, v2) in enumerate(zip(obs_a, pas_a)):
+        ax.text(idx_b - 0.18, v1 - 0.003, f"{v1:+.3f}", ha="center", va="top", fontsize=7.4)
+        ax.text(idx_b + 0.18, v2 - 0.003, f"{v2:+.3f}", ha="center", va="top", fontsize=7.4)
+    ax.set_xticks(x_d); ax.set_xticklabels(cats)
+    ax.set_ylabel(r"Bare 48xs 1T rate $\alpha_{1T}$")
+    ax.set_ylim(min(min(obs_a), min(pas_a)) * 1.24, 0.005)
+    ax.set_title("2x2 Bare-1T Mechanism Decomposition (Loading vs. Thermal)")
+    ax.legend(fontsize=7.4, loc="lower left")
 
     ax = axes[2]
-    lims = ["van_leer", "van_albada", "minmod"]
-    x_l = np.arange(len(lims))
-    a_iso_l = [exp2b[k]["fit_1T"]["alpha_cos"] for k in ("48_iso_vl", "48_iso_va", "48_iso_mm")]
-    a_gat_l = [exp2b[k]["fit_1T"]["alpha_cos"] for k in ("48_gate_tT055_vl", "48_gate_tT055_va", "48_gate_tT055_mm")]
+    x_l = np.arange(4)
+    lbls_l = ["48xs\nvan Leer", "48xs\nvan Albada", "48xs\nminmod", "64xs\nvan Leer"]
+    a_iso_l = [exp2b[k]["fit_1T"]["alpha_cos"] for k in ("48_iso_vl", "48_iso_va", "48_iso_mm", "64_iso_vl")]
+    a_gat_l = [exp2b[k]["fit_1T"]["alpha_cos"] for k in ("48_gate_tT055_vl", "48_gate_tT055_va", "48_gate_tT055_mm", "64_gate_tT055_vl")]
     ax.bar(x_l - 0.18, a_iso_l, 0.34, color="C1", label="Isothermal (kappa_c = 0)")
-    ax.bar(x_l + 0.18, a_gat_l, 0.34, color="C0", label="Non-iso heat-up (tau_T = 0.55)")
+    ax.bar(x_l + 0.18, a_gat_l, 0.34, color="C0", label="Non-iso sigmoid (tau_T = 0.55)")
     ax.axhline(0.0, color="k", lw=0.9)
     for idx_b, (v1, v2) in enumerate(zip(a_iso_l, a_gat_l)):
-        ax.text(idx_b - 0.18, v1 + (0.002 if v1 >= 0 else -0.004), f"{v1:+.3f}", ha="center", va="bottom" if v1 >= 0 else "top", fontsize=7.8)
-        ax.text(idx_b + 0.18, v2 + (0.002 if v2 >= 0 else -0.004), f"{v2:+.3f}", ha="center", va="bottom" if v2 >= 0 else "top", fontsize=7.8)
-    ax.set_xticks(x_l); ax.set_xticklabels(["van Leer", "van Albada\n(smooth C^inf)", "minmod"])
-    ax.set_ylabel(r"Bare 48xs 1T linear rate $\alpha_{1T}$")
-    ax.set_ylim(min(a_gat_l) * 1.18, 0.005)
-    ax.set_title("3-Limiter Audit: Isothermal vs. Non-Isothermal")
-    ax.legend(fontsize=7.8, loc="lower left")
+        ax.text(idx_b - 0.18, v1 + (0.002 if v1 >= 0 else -0.003), f"{v1:+.3f}", ha="center", va="bottom" if v1 >= 0 else "top", fontsize=7.3)
+        ax.text(idx_b + 0.18, v2 - 0.003, f"{v2:+.3f}", ha="center", va="top", fontsize=7.3)
+    ax.set_xticks(x_l); ax.set_xticklabels(lbls_l)
+    ax.set_ylabel(r"Bare 1T linear rate $\alpha_{1T}$")
+    ax.set_ylim(min(a_gat_l) * 1.22, max(max(a_iso_l), 0.0) + 0.012)
+    ax.set_title("Like-for-Like Limiter & 48xs-to-64xs Audit")
+    ax.legend(fontsize=7.4, loc="lower left")
     fig.tight_layout()
     fig.savefig(OUT_DIR / "fig_exp022_preheating_limiters.png", dpi=150)
     plt.close(fig)
 
-    # Figure 3: Nonlinear Bare Bombs vs. Priem-Heidmann k=0 Chugging (psi=0.25 vs 0.65) & Stochastic Audit
-    fig, axes = plt.subplots(1, 3, figsize=(14.5, 4.4))
+    # Figure 3: Linear k=0 Stability Bracket, t=160 Controlled Runs & t=200 Multi-Seed Stochastic Ensembles
+    fig, axes = plt.subplots(1, 3, figsize=(14.6, 4.4))
     ax = axes[0]
-    for name, lbl, col, ls in [
-        ("e3_bare_iso_bu15_vl", "Bare iso (beta_u=15, VL)", "C1", "--"),
-        ("e3_bare_sink_tT055_bu15_vl", "Bare sink (no gate, VL)", "C2", "-."),
-        ("e3_bare_gate_tT055_bu15_vl", "Bare heat-up tau_T=0.55 (VL)", "C0", "-"),
-        ("e3_bare_gate_tT055_bu15_va", "Bare heat-up tau_T=0.55 (vA)", "C4", ":"),
-        ("e3_bare_gate_tT150_bu15_vl", "Bare heat-up tau_T=1.50 (VL)", "C3", "-"),
-    ]:
-        r = sims[name]
-        ax.plot(r["ts"], r["p_rms"], ls, color=col, lw=1.8, label=lbl)
-    ax.set_xlabel("Time t")
-    ax.set_ylabel("Chamber pressure RMS (% of p_bar)")
-    ax.set_title("Bare 48xs Bombs (A0 = 0.08, beta_u = 15)")
-    ax.legend(fontsize=7.3, loc="upper left")
+    p55 = [0.25, 0.30, 0.35, 0.45, 0.65]
+    a55 = [exp3_lin_k0[f"e3_lin_k0_tT055_psi{int(round(p*100)):03d}"]["fit_k0_offset"]["alpha_full"] for p in p55]
+    e55_lo = [a - exp3_lin_k0[f"e3_lin_k0_tT055_psi{int(round(p*100)):03d}"]["fit_k0_offset"]["alpha_min"] for a, p in zip(a55, p55)]
+    e55_hi = [exp3_lin_k0[f"e3_lin_k0_tT055_psi{int(round(p*100)):03d}"]["fit_k0_offset"]["alpha_max"] - a for a, p in zip(a55, p55)]
+    p150 = [0.25, 0.35, 0.45, 0.65]
+    a150 = [exp3_lin_k0[f"e3_lin_k0_tT150_psi{int(round(p*100)):03d}"]["fit_k0_offset"]["alpha_full"] for p in p150]
+    e150_lo = [a - exp3_lin_k0[f"e3_lin_k0_tT150_psi{int(round(p*100)):03d}"]["fit_k0_offset"]["alpha_min"] for a, p in zip(a150, p150)]
+    e150_hi = [exp3_lin_k0[f"e3_lin_k0_tT150_psi{int(round(p*100)):03d}"]["fit_k0_offset"]["alpha_max"] - a for a, p in zip(a150, p150)]
+    ax.errorbar(p55, a55, yerr=[e55_lo, e55_hi], fmt="o-", color="C0", lw=2.0, capsize=4, label=r"$\tau_T = 0.55$ (offset fit, t=160)")
+    ax.errorbar(p150, a150, yerr=[e150_lo, e150_hi], fmt="s--", color="C3", lw=2.0, capsize=4, label=r"$\tau_T = 1.50$ (offset fit, t=160)")
+    ax.axhline(0.0, color="k", lw=1.0, ls=":")
+    ax.set_xlabel(r"Feed-system stiffness $\psi = \Delta p_{\rm inj} / \bar{p}$")
+    ax.set_ylabel(r"Linear k = 0 growth rate $\alpha_{k0}$")
+    ax.set_title("Multi-Period Linear k = 0 Instability Bracket (wH = 1.45)")
+    ax.legend(fontsize=7.6, loc="upper right")
 
     ax = axes[1]
-    for name, lbl, col, ls in [
-        ("e3_ctrl_gate_tT055_A08", "Ctrl psi=0.25 spin_1T A0=0.08", "C0", "-"),
-        ("e3_ctrl_gate_tT150_k0_t80", "Ctrl psi=0.25 bulk k=0 A0=0.15", "C3", "-"),
-        ("e3_ctrl_gate_tT055_psi045_A08", "Ctrl psi=0.45 spin_1T A0=0.08", "C1", "--"),
-        ("e3_ctrl_gate_tT055_psi065_A08", "Ctrl psi=0.65 spin_1T A0=0.08", "C2", "-"),
-        ("e3_ctrl_gate_tT150_psi065_k0_t80", "Ctrl psi=0.65 bulk k=0 A0=0.15", "C4", "-."),
+    for nm, lbl, col, ls in [
+        ("e3_ctrl_tT055_psi025_A08_t160", "psi=0.25 spin_1T A0=0.08 (grows)", "C0", "--"),
+        ("e3_ctrl_tT055_psi025_A14_t160", "psi=0.25 spin_1T A0=0.14 (grows)", "C1", "-"),
+        ("e3_ctrl_tT150_psi025_k0_t160",  "psi=0.25 bulk k=0 A0=0.15 (grows)", "C3", "-"),
+        ("e3_ctrl_tT150_psi065_k0_t160",  "psi=0.65 bulk k=0 A0=0.15 (quench)", "C2", "-"),
+        ("e3_ctrl_tT055_psi065_A14_t160", "psi=0.65 spin_1T A0=0.14 (quench)", "C4", "-."),
     ]:
-        r = sims[name]
-        ax.semilogy(r["ts"], np.maximum(r["p_rms"], 1e-4), ls, color=col, lw=1.8, label=lbl)
+        r = sims[nm]
+        ax.semilogy(r["ts"], np.maximum(r["p_rms"], 1e-4), ls, color=col, lw=1.7, label=lbl)
     ax.set_xlabel("Time t")
     ax.set_ylabel("Chamber pressure RMS (% of p_bar, log)")
-    ax.set_title("Priem-Heidmann k=0 Chugging vs. Stiff Feed Quench")
-    ax.legend(fontsize=7.1, loc="lower left")
+    ax.set_title("Long-Horizon Controlled Runs (t = 160, Retuned wH = 1.45)")
+    ax.legend(fontsize=6.9, loc="lower left")
 
     ax = axes[2]
-    ax.plot(cp_f["ts"], cp_f["p_rms"], "k-", lw=2.0, label=f"Coupled Brownian (L2={cp_rel_L2:.1e})")
-    ax.plot(sims["e4_stoch48_s0020"]["ts"], sims["e4_stoch48_s0020"]["p_rms"], "C1--", lw=1.5,
-            label=f"psi=0.25, sig=0.002 ({exp4['s0020_psi025']['p_rms_late']:.2f}%)")
-    ax.plot(sims["e4_stoch48_s0040"]["ts"], sims["e4_stoch48_s0040"]["p_rms"], "C3-", lw=1.6,
-            label=f"psi=0.25, sig=0.004 ({exp4['s0040_psi025']['p_rms_late']:.2f}%)")
-    ax.plot(sims["e4_stoch48_psi065_s0020"]["ts"], sims["e4_stoch48_psi065_s0020"]["p_rms"], "C0-", lw=1.8,
-            label=f"psi=0.65, sig=0.002 ({exp4['s0020_psi065']['p_rms_late']:.2f}%)")
-    ax.plot(sims["e4_stoch48_psi065_s0040"]["ts"], sims["e4_stoch48_psi065_s0040"]["p_rms"], "C2-", lw=1.8,
-            label=f"psi=0.65, sig=0.004 ({exp4['s0040_psi065']['p_rms_late']:.2f}%)")
-    ax.set_xlabel("Time t")
+    for sd, alpha_v in [(11, 0.55), (22, 0.85), (33, 0.55)]:
+        r25 = sims[f"e4_stoch48_psi025_s0040_sd{sd}"]
+        r65 = sims[f"e4_stoch48_psi065_s0040_sd{sd}"]
+        lbl25 = f"psi=0.25 s=0.004 ({exp4['psi025_s0040_t200']['mean']:.2f}+/-{exp4['psi025_s0040_t200']['std']:.2f}%)" if sd == 22 else None
+        lbl65 = f"psi=0.65 s=0.004 ({exp4['psi065_s0040_t200']['mean']:.2f}+/-{exp4['psi065_s0040_t200']['std']:.2f}%)" if sd == 22 else None
+        ax.plot(r25["ts"], r25["p_rms"], color="C3", alpha=alpha_v, lw=1.4 if sd == 22 else 1.0, label=lbl25)
+        ax.plot(r65["ts"], r65["p_rms"], color="C0", alpha=alpha_v, lw=1.5 if sd == 22 else 1.0, label=lbl65)
+    r65_2 = sims["e4_stoch48_psi065_s0020_sd22"]
+    ax.plot(r65_2["ts"], r65_2["p_rms"], "C2--", lw=1.5,
+            label=f"psi=0.65 s=0.002 ({exp4['psi065_s0020_t160']['mean']:.2f}+/-{exp4['psi065_s0020_t160']['std']:.2f}%)")
+    ax.axvspan(100, 200, color="gray", alpha=0.08)
+    ax.set_xlabel("Time t (stationary window [100, 200] shaded)")
     ax.set_ylabel("Chamber pressure RMS (% of p_bar)")
-    ax.set_title("48xs Stochastic Audit: psi=0.25 vs. psi=0.65")
-    ax.legend(fontsize=7.1, loc="upper left")
+    ax.set_title("3-Seed Long-Horizon Stochastic Ensembles (wH = 1.45)")
+    ax.legend(fontsize=7.0, loc="upper left")
     fig.tight_layout()
     fig.savefig(OUT_DIR / "fig_exp022_nonlinear_control_stochastic.png", dpi=150)
     plt.close(fig)
 
-    print(f"[DONE] Entry 022 complete in {(time.time() - t0_wall) / 60.0:.1f} min!")
+    print(f"[DONE] Hardened Entry 022 complete in {(time.time() - t0_wall) / 60.0:.1f} min!")
 
 
 def _run_sim_wrapped_top(job):
