@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Open-Notebook Science Log — marcelolx/math</title>
-  <meta name="description" content="Progress log from marcelolx/math: 27 verified numerical physics & engineering entries, 18 independent cross-model peer reviews, and 3 synthesis monographs." />
+  <meta name="description" content="Progress log from marcelolx/math: 28 verified numerical physics & engineering entries, 19 independent cross-model peer reviews, and 3 synthesis monographs." />
   <style>
     :root {
       --bg: #faf9f6;
@@ -221,6 +221,7 @@
     <div class="nav">
       <a class="brand" href="./">marcelolx / math</a>
       <div class="nav-links">
+        <a href="#milestone-15">Milestone 15</a>
         <a href="#milestone-14">Milestone 14</a>
         <a href="#milestone-13">Milestone 13</a>
         <a href="#milestone-12">Milestone 12</a>
@@ -244,17 +245,49 @@
 
   <main>
     <article>
-      <div class="meta">Progress Log &middot; Updated 2026-12-03 &middot; Open-Notebook Science</div>
-      <h1>27 Verified Entries, 18 Adversarial Peer Reviews, and What Broke Along the Way</h1>
+      <div class="meta">Progress Log &middot; Updated 2026-12-05 &middot; Open-Notebook Science</div>
+      <h1>28 Verified Entries, 19 Adversarial Peer Reviews, and What Broke Along the Way</h1>
       <p class="subtitle">
         An open, reproducible computational-physics notebook across rocket combustion, plasma nozzles, and renewable power grids—where every formula is cross-checked against PDEs, archived with independent audit receipts, and gated by automated repo checks.
       </p>
 
       <div class="stats">
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Research Tracks</span></div>
-        <div class="stat"><span class="stat-num">27</span><span class="stat-lbl">Verified Entries</span></div>
-        <div class="stat"><span class="stat-num">18</span><span class="stat-lbl">Peer Reviews</span></div>
+        <div class="stat"><span class="stat-num">28</span><span class="stat-lbl">Verified Entries</span></div>
+        <div class="stat"><span class="stat-num">19</span><span class="stat-lbl">Peer Reviews</span></div>
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Syntheses</span></div>
+      </div>
+
+      <h2 id="milestone-15">Milestone 15 Update: 11-Equation Non-Isothermal 3D Spray, Liquid-Loading vs. Preheating Decomposition &amp; Supercritical <em>k</em> = 0 Chugging (<code>022</code>)</h2>
+      <p>
+        <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/entries/022-3d-nonisothermal-spray-preheating.md">Entry <code>022</code></a> relaxes the isothermal-liquid assumption of Entries <code>020</code>&ndash;<code>021</code> by adding conserved dispersed-liquid sensible thermal energy &rho;<sub>&ell;</sub><em>e</em><sub>&ell;</sub> = &rho;<sub>&ell;</sub><em>c</em><sub>&ell;</sub>(<em>T</em><sub>&ell;</sub> &minus; <em>T</em><sub>in</sub>), action&ndash;reaction convective heat transfer <em>Q</em><sub>th</sub>, a smooth vaporization-onset sigmoid <em>f</em><sub>vap</sub>(<em>T</em><sub>&ell;</sub>), and a third selectable TVD limiter (<code>van_albada</code>, <em>C</em><sup>&infin;</sup> for <em>ab</em> &gt; 0 and <em>C</em><sup>0</sup> at <em>ab</em> = 0) into an <strong>11-equation C99 kernel</strong> (<code>KERNEL_SHA = 2b379a35707b</code>, <code>SCRIPT_SHA = ed75526b36b5</code>, bit-exact deterministic JSON). Independently audited in <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-19-rocket-022.md"><strong>Peer Review #19</strong></a> (Claude Opus 5.5, full 11-eq pure-NumPy RHS parity <strong><code>&le; 2.24&times;10<sup>&minus;15</sup></code></strong> across 36 configs, exact symbolic quartic) and hardened across <strong>66 3D simulations + 35 converged bases</strong>: our PDE matches the exact 4th-order <strong>coupled thermo-viscous Marble&ndash;Temkin&ndash;Dobbins quartic</strong> to <strong><code>0.0006%&ndash;0.053%</code></strong> clean-normalized &omega; error and converges monotonically across <em>n<sub>r</sub></em> = 14 &rarr; 20 &rarr; 28 (<em>1T</em> |&Delta;&alpha;| error <code>7.50e-4 &rarr; 2.73e-4 &rarr; 4.35e-5</code>), while a cold frozen-chemistry <code>48xs</code> bell isolates loading-normalized thermal + viscous attenuation (&minus;&Delta;&alpha;/<em>Z</em><sub>ch</sub> = 0.364 / 0.087 / 0.445 for <em>1T</em> and 0.722 / 0.211 / 0.970 for <em>1R</em>) matching local-quartic predictions within 0.0021.
+      </p>
+      <figure>
+        <img src="assets/fig_exp022_thermoviscous_marble.png" alt="Exact coupled thermo-viscous Marble-Temkin-Dobbins quartic curves vs 3D PDE for 1T and 1R across 2.5 decades of tau_T, plus cold frozen-chemistry 48xs bell loading-normalized damping" />
+        <figcaption>
+          <strong>Entry <code>022</code> (Exp 1 &amp; 2A, hardened per Peer Review #19):</strong> Exact coupled thermo-viscous Marble&ndash;Temkin&ndash;Dobbins quartic vs. 3D PDE for <em>1T</em> (left) and <em>1R</em> (middle) across 2.5 decades of &tau;<sub><em>T</em></sub> (clean-normalized &omega; error &le; 0.053%), alongside cold frozen-chemistry <code>48xs</code> smooth-bell attenuation normalized by actual <em>Z</em><sub>ch</sub> (right).
+        </figcaption>
+      </figure>
+      <p>
+        Peer Review #19 reshaped three core physical interpretations across the reacting smooth bell. First, converging the vaporization-onset blowout cliff to <em>t</em><sub>max</sub> = 1200 pins <strong><em>T</em><sub>boil,crit</sub> &isin; (0.47, 0.48)</strong>, and a controlled <strong>2&times;2 mechanism decomposition</strong> with a matched-<em>Z</em><sub>ch</sub> isothermal control (<em>k<sub>v</sub></em> = 0.143, <em>Z</em><sub>ch</sub> = 0.2873 vs. 0.2880) proves that <strong>doubled chamber liquid loading drives 86.6% (&minus;0.0368 of &minus;0.0425) of bare-<em>1T</em> stabilization</strong> (<code>48_iso_matchZ</code>: &minus;0.0507, 0.55% nonlinear vs. full sigmoid &minus;0.0564, 0.47% nonlinear), while fixed-<em>Z</em> sensible heat exchange adds &minus;0.0175 linearly and cuts bare &beta;<sub><em>u</em></sub> = 15 bombs 5.0&times; (6.06% &rarr; 1.23%). Flame thickening (<em>n</em><sub>90</sub> = 16 &rarr; 21) simultaneously collapses <code>van_leer</code>/<code>van_albada</code> spread to <strong>0.0022 (<code>48xs</code>) / 0.0014 (<code>64xs</code>)</strong> and reduces the like-for-like <code>48xs &rarr; 64xs</code> axial shift <strong>14.3&times;</strong> (+0.0139 &rarr; +0.0010), while retuning <code>CAV_5PCT</code> from <em>&omega;<sub>H</sub></em> = 1.69 to the heated frequency <strong>1.45</strong> lifts linear controlled <em>1T</em> damping <strong>5.66&times;</strong> (&minus;0.0243 &rarr; &minus;0.1376).
+      </p>
+      <figure>
+        <img src="assets/fig_exp022_preheating_limiters.png" alt="Converged t=1200 vaporization-onset blowout cliff pinning T_boil,crit in (0.47, 0.48), 2x2 bare-1T loading vs thermal mechanism decomposition, and like-for-like 48xs and 64xs limiter convergence audit" />
+        <figcaption>
+          <strong>Entry <code>022</code> (Exp 2B, hardened per Peer Review #19):</strong> Converged <em>t</em><sub>max</sub> = 1200 blowout cliff pinning <em>T</em><sub>boil,crit</sub> &isin; (0.47, 0.48) (left), 2&times;2 bare-<em>1T</em> decomposition proving doubled liquid loading drives 86.6% of the shift (middle), and like-for-like <code>48xs</code>/<code>64xs</code> 3-limiter convergence audit (right).
+        </figcaption>
+      </figure>
+      <p>
+        Second, extending linear <em>k</em> = 0 stability runs to <strong><em>t</em> = 160 (&ge; 3 full periods) with offset-aware 4-window fitting</strong> (<em>R</em><sup>2</sup><sub>min</sub> &ge; 0.999987) overturned our initial short-window subcritical diagnosis: at &psi; = 0.25, <strong>both &tau;<sub><em>T</em></sub> = 0.55 (+0.00075, &omega; = 0.1378) and &tau;<sub><em>T</em></sub> = 1.50 (+0.00169, &omega; = 0.1387) are linearly unstable</strong>, crossing neutrality at <strong>&psi;<sub>crit</sub> &approx; 0.258 &isin; (0.25, 0.30)</strong> and <strong>0.270 &isin; (0.25, 0.35)</strong>. All three controlled &psi; = 0.25 runs grow monotonically through <em>t</em> = 160 (<code>bulk_k0</code> peaks climbing 10.62 &rarr; 12.71%, 99.93% <em>k</em> = 0), proving <strong>supercritical feed-coupled thermal-preheating chugging</strong>, whereas stiffening to <strong>&psi; = 0.65</strong> quenches them <strong>10.9&ndash;13.5&times;</strong> (0.20% / 0.55% late RMS). Third, replacing single 55-unit stochastic runs with <strong>3-seed <em>t</em> = 200 stationary ensembles</strong> (retuned <em>&omega;<sub>H</sub></em> = 1.45, coupled Brownian &Delta;<em>t</em>-invariance <code>6.21&times;10<sup>&minus;5</sup></code>) shows &psi; = 0.65 cuts mean &sigma; = 0.0040 RMS <strong>1.52&times;</strong> (<strong>8.44 &plusmn; 2.36%</strong> vs. <strong>5.55 &plusmn; 3.08%</strong>; <strong>2.56 &plusmn; 0.73%</strong> at &sigma; = 0.0020) while confirming substantial seed-to-seed variance (seed 33 hitting 9.08% mean / 20.1% peak) from the low-frequency &omega; &approx; 0.125 stochastic chugging floor.
+      </p>
+      <figure>
+        <img src="assets/fig_exp022_nonlinear_control_stochastic.png" alt="Multi-period t=160 linear k=0 instability bracket crossing zero at psi_crit approx 0.258-0.270, t=160 controlled runs showing supercritical growth at psi=0.25 vs quench at psi=0.65, and 3-seed t=200 stationary stochastic ensembles" />
+        <figcaption>
+          <strong>Entry <code>022</code> (Exp 3 &amp; 4, hardened per Peer Review #19):</strong> Multi-period <em>t</em> = 160 offset-aware linear <em>k</em> = 0 bracket proving supercritical instability at &psi; = 0.25 (left), <em>t</em> = 160 controlled trajectories growing monotonically at &psi; = 0.25 vs. quenching 10.9&ndash;13.5&times; at &psi; = 0.65 (middle), and 3-seed <em>t</em> = 200 stationary stochastic ensembles (right).
+        </figcaption>
+      </figure>
+      <div class="callout">
+        <strong>Archived Audit Receipt &amp; Explicit Scope:</strong> Full verbatim audit archived at <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-19-rocket-022.md">Peer Review #19 (<code>022</code>, commit <code>fb7c0a9</code>)</a> and synthesized in <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/SYNTHESIS.md">Law #25 &amp; Dead End #24</a>. Dilute point-volume monodisperse spray (&phi;<sub>&ell;</sub> &ll; 1, lumped Bi &ll; 1, smooth vaporization-onset sigmoid without wet-bulb clamp, ideal-gas EOS; supercritical real-gas Peng&ndash;Robinson thermodynamics up next in <code>023</code>).
       </div>
 
       <h2 id="milestone-14">Milestone 14 Update: 14-Equation 3D Polydisperse Spray, Cold-Bell SMD Damping Fallacy, Exact <em>d</em><sup>2</sup>-Law Weber Breakup Runaway &amp; Intermittent Stochastic Shattering (<code>021</code>)</h2>
@@ -771,7 +804,7 @@ uv run python plasma-nozzles/sim/exp001_mhd_kelvin_helmholtz.py
 uv run python grid-stability/sim/exp001_gfm_placement_and_saturation.py</code></pre>
 
       <p>
-        Next up: <strong>non-isothermal droplet thermal inertia (<em>T</em><sub>&ell;</sub> &ne; <em>T</em><sub>in</sub>), real-gas supercritical Peng&ndash;Robinson thermodynamics, and smooth <em>C</em><sup>1</sup> TVD/WENO flux limiters</strong> to resolve discrete flame-front locking and limiter-sensitive bare stability across Entries <code>019</code>&ndash;<code>021</code> (<code>rocket-combustion/022</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
+        Next up: <strong>real-gas supercritical Peng&ndash;Robinson EOS and transcritical Widom-line thermoacoustics</strong> in the 3D smooth-bell combustor (compressibility <em>Z</em>(<em>p</em>, <em>T</em>), departure internal energy, sound-speed softening, Gr&uuml;neisen Rayleigh-driving shifts, and cavity retuning across reduced pressures <em>p<sub>r</sub></em> &isin; [1.2, 5.0], <code>rocket-combustion/023</code>), plus feed-line accumulator chug suppression (<code>rocket-combustion/024</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
       </p>
 
       <footer>
