@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Open-Notebook Science Log — marcelolx/math</title>
-  <meta name="description" content="Progress log from marcelolx/math: 28 verified numerical physics & engineering entries, 19 independent cross-model peer reviews, and 3 synthesis monographs." />
+  <meta name="description" content="Progress log from marcelolx/math: 29 verified numerical physics & engineering entries, 20 independent cross-model peer reviews, and 3 synthesis monographs." />
   <style>
     :root {
       --bg: #faf9f6;
@@ -221,6 +221,7 @@
     <div class="nav">
       <a class="brand" href="./">marcelolx / math</a>
       <div class="nav-links">
+        <a href="#milestone-16">Milestone 16</a>
         <a href="#milestone-15">Milestone 15</a>
         <a href="#milestone-14">Milestone 14</a>
         <a href="#milestone-13">Milestone 13</a>
@@ -245,17 +246,49 @@
 
   <main>
     <article>
-      <div class="meta">Progress Log &middot; Updated 2026-12-05 &middot; Open-Notebook Science</div>
-      <h1>28 Verified Entries, 19 Adversarial Peer Reviews, and What Broke Along the Way</h1>
+      <div class="meta">Progress Log &middot; Updated 2026-12-06 &middot; Open-Notebook Science</div>
+      <h1>29 Verified Entries, 20 Adversarial Peer Reviews, and What Broke Along the Way</h1>
       <p class="subtitle">
         An open, reproducible computational-physics notebook across rocket combustion, plasma nozzles, and renewable power grids—where every formula is cross-checked against PDEs, archived with independent audit receipts, and gated by automated repo checks.
       </p>
 
       <div class="stats">
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Research Tracks</span></div>
-        <div class="stat"><span class="stat-num">28</span><span class="stat-lbl">Verified Entries</span></div>
-        <div class="stat"><span class="stat-num">19</span><span class="stat-lbl">Peer Reviews</span></div>
+        <div class="stat"><span class="stat-num">29</span><span class="stat-lbl">Verified Entries</span></div>
+        <div class="stat"><span class="stat-num">20</span><span class="stat-lbl">Peer Reviews</span></div>
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Syntheses</span></div>
+      </div>
+
+      <h2 id="milestone-16">Milestone 16 Update: Real-Gas Supercritical Peng&ndash;Robinson EOS, Exact Thompson &Gscr; Steepening &amp; Transcritical Widom-Line Thermoacoustics (<code>023</code>)</h2>
+      <p>
+        <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/entries/023-3d-realgas-supercritical-eos.md">Entry <code>023</code></a> replaces the calorically perfect ideal-gas EOS of Entries <code>000</code>&ndash;<code>022</code> with an exact <strong>single-component Peng&ndash;Robinson (1976) cubic EOS</strong> inside a zero-allocation <strong>6-equation 3D cylindrical stretched-grid compressible NS + Arrhenius C99 kernel</strong> (<code>KERNEL_SHA = 1aa0ab97e469</code>, <code>SCRIPT_SHA = 36c1ab8a31c3</code>, bit-exact deterministic JSON), capturing cryogenic supercritical injection (<em>T</em><sub>in</sub> = 1/3 &lt; <em>T<sub>c</sub></em> = 0.36, &rho;<sub>in</sub>/&rho;<sub><em>b</em></sub> = 12.01, <em>Z</em><sub>in</sub> = 0.195 at <em>p<sub>r</sub></em> = 1.25), the <strong>7.08&times; Widom-line pseudoboiling <em>c<sub>p</sub></em> spike</strong>, the <strong>0.775&times; transcritical sound-speed well</strong>, and high-pressure covolume stiffening (<em>c<sub>b</sub></em> = +7.0% at <em>p<sub>r</sub></em> = 4.00). Independently audited in <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-20-rocket-023.md"><strong>Peer Review #20</strong></a> (Claude Opus 5.5, 40-digit Helmholtz PR check <code>&le; 1.1&times;10<sup>&minus;14</sup></code>, from-scratch 10-config open-bell NumPy RHS parity <code>&le; 7.4&times;10<sup>&minus;15</sup></code>, ~40 probe runs) and hardened across all 22 checklist items (<strong>36 bases + 94 3D runs</strong>): exact 2D Newton isentropic inlet (<code>&le; 1.3&times;10<sup>&minus;14</sup></code> across &plusmn;50% &Delta;<em>p</em>), 10-config open-bell/baffle/cavity/backflow/feed/noise parity (<code>&le; 3.77&times;10<sup>&minus;15</sup></code>), curved wavy-bell conservation (<code>2.45&times;10<sup>&minus;15</sup></code>), closed 3D Bessel raw errors (0.0654% <em>1T</em>, quadratic <code>0.372 &rarr; 0.185 &rarr; 0.092%</code> <em>1R</em>), and <strong>exact resonant 1D planar 1L&rarr;2L Thompson fundamental-derivative &Gscr;<sub>PR</sub> steepening matching exact theory to &le; 0.018% across four regimes (1.00&times;, 1.20&times;, 1.60&times;, 3.10&times;)</strong>.
+      </p>
+      <figure>
+        <img src="assets/fig_exp023_pr_widom_dispersion.png" alt="Peng-Robinson Widom-line cp spike, transcritical sound-speed well vs 3D closed-cylinder PDE, and resonant 1D planar Thompson fundamental derivative steepening matching exact G_PR to 0.018 percent" />
+        <figcaption>
+          <strong>Entry <code>023</code> (Exp 1, hardened per Peer Review #20):</strong> Peng&ndash;Robinson Widom-line pseudoboiling <em>c<sub>p</sub></em> spike (left), transcritical sound-speed well vs. 3D closed-cylinder Bessel PDE (middle), and exact resonant 1D planar 1L&rarr;2L Thompson fundamental-derivative &Gscr;<sub>PR</sub> verification (&le; 0.018% error across 4 states, right).
+        </figcaption>
+      </figure>
+      <p>
+        In the 3D smooth-bell combustor, real-gas thermodynamics produces <strong>opposite-sign eigenfrequency shifts</strong>: high-pressure covolume stiffening at <em>p<sub>r</sub></em> = 4.00 upshifts cold (+6.71% <em>1T</em> / +6.75% <em>1R</em>) and hot matched-<em>T<sub>b</sub></em> <em>1T</em> frequencies (+8.8%, 1.824 &rarr; 1.985), whereas fixed-<em>Q<sub>c</sub></em> pseudoboiling departure enthalpy drops <em>T</em><sub>end</sub> to 0.550 at <em>p<sub>r</sub></em> = 1.25 (<em>c</em><sub>min</sub> = 0.501, <em>c<sub>p</sub></em> = 23.5&times;), slashing &omega;<sub>1T</sub> by &minus;21.6% (1.430). While absolute &alpha;<sub>1T</sub> varies with TVD limiter, the <strong>differential real-gas shift &Delta;&alpha; = &alpha;<sub>PR</sub> &minus; &alpha;<sub>ideal</sub> is invariant across <code>48xs</code>/<code>64xs</code>/<em>n</em><sub>&theta;</sub>=60 and all three limiters</strong> (+0.0111 to +0.0121 for <em>p<sub>r</sub></em> = 1.25; +0.0049 to +0.0058 for <em>p<sub>r</sub></em> = 4.00), survives matched flame-position ablations (<em>x<sub>f</sub></em> = 0.128 / 0.160: &Delta;&alpha; = +0.0147), and is tracked quantitatively by the <strong>directly measured 3D linear Rayleigh integral &alpha;<sub>Ray</sub></strong> (+0.0304 ideal &rarr; +0.0458 <em>p<sub>r</sub></em> = 1.25). Grid-confirmed steady-base, zero-spinodal Hopf flips occur at <strong><em>p<sub>r</sub></em> = 1.25, <em>n</em><sub>rxn</sub> = 0.25</strong> (+0.0011 on both <code>48xs</code> and <code>64xs</code>, +0.0033 VL) and <strong><em>p<sub>r</sub></em> = 4.00, <em>n</em><sub>rxn</sub> = 0.50</strong> (+0.0058 / +0.0063) against strictly stable ideal gas (&minus;0.0085 / &minus;0.0077), whereas <em>p<sub>r</sub></em> = 1.25, <em>n</em><sub>rxn</sub> = 0.50 sits on an unconverged <em>1R</em> limit-cycling base (<code>base_rhs = 6.70</code>, 1.53&ndash;5.34M spinodal evaluations, faceplate-backflow <em>T</em><sub>max</sub> = 1.915&ndash;1.944) outside single-phase supercritical validity (Peer Review #20 C1/C2/C4).
+      </p>
+      <figure>
+        <img src="assets/fig_exp023_bell_shifts_hopf.png" alt="Real-gas matched-Tb vs fixed-Qc 1T frequency shifts, 4-series grid and limiter convergence audit including minmod showing invariant Delta_alpha, and steady-base vs unsteady-base real-gas Hopf flip" />
+        <figcaption>
+          <strong>Entry <code>023</code> (Exp 2, hardened per Peer Review #20):</strong> Dual-sign matched-<em>T<sub>b</sub></em> vs. fixed-<em>Q<sub>c</sub></em> eigenfrequency shifts (left), <code>48xs</code>/<code>64xs</code> 3-limiter audit including <code>minmod</code> establishing invariant &Delta;&alpha; (middle), and steady-base real-gas Hopf flips with <code>64xs</code> checks and unsteady <em>p<sub>r</sub></em> = 1.25, <em>n</em> = 0.50 flagged explicitly (right).
+        </figcaption>
+      </figure>
+      <p>
+        Five kernel diagnostic counters verify <strong>strictly zero spinodal, subcritical-dome, and pressure/sound-speed/temperature clamps</strong> across every valid run. Extending Exp 3A to <em>t</em> = 40 with complex Matrix-Pencil multi-branch extraction (retracting the early-window beat-node 2.05&times; &alpha;<sub>env</sub> artifact) shows that retuning 5.0% cavities on <em>p<sub>r</sub></em> = 4.00 (&omega;<sub><em>H</em></sub> = 1.825 &rarr; 1.985) balances cavity-split linear branches (&minus;0.119 / &minus;0.124 vs. &minus;0.101 / &minus;0.139, +18.8% least-damped linear gain; +26.7% on <code>fixQ</code>) and delivers a <strong>2.33&times; lower late / 3.50&times; lower end nonlinear quench</strong> (0.112% / 0.052%, 34.3&times; below bare, and quenches severe <em>A</em><sub>0</sub> = 0.14 bombs to 0.113% / 0.092%). Extending bare <em>p<sub>r</sub></em> = 1.25, <em>n</em> = 0.25 to <em>t</em> = 150 confirms a small sustained ~6.6% <em>1T</em> limit cycle as <em>1R</em> decays, cleanly quenched 10.0&times; (0.346%) by <code>CAV_STD_1825</code>. Drift-subtracted two-model <em>k</em> = 0 checks remain strictly damped across all 10 cases (&minus;0.129 even at &psi; = 0.15; &minus;0.165 to &minus;0.296 for <em>n</em><sub>rxn</sub> &gt; 0), and 3-seed <em>t</em> = 120 stochastic ensembles stay tightly bounded (Brownian <code>1.89&times;10<sup>&minus;4</sup></code>) with forcing-normalized net dynamic amplification of <strong>+14.6%</strong> at <em>p<sub>r</sub></em> = 1.25 (raw +28.6% / &Gamma;<sub><em>w</em></sub> = 1.123) and <strong>+2.3%</strong> at <em>p<sub>r</sub></em> = 4.00 (raw +39.0% / &Gamma;<sub><em>w</em></sub> = 1.360).
+      </p>
+      <figure>
+        <img src="assets/fig_exp023_retuning_nonlinear_stochastic.png" alt="Supercritical pr400 nonlinear retuning quench including A0=0.14, valid zero-spinodal nonlinear bombs and controlled quench, and forcing-normalized 3-seed t=120 stochastic audit" />
+        <figcaption>
+          <strong>Entry <code>023</code> (Exp 3 &amp; 4, hardened per Peer Review #20):</strong> Supercritical <em>p<sub>r</sub></em> = 4.00 nonlinear retuning quench including <em>A</em><sub>0</sub> = 0.14 (left), valid zero-spinodal nonlinear trajectories (middle), and forcing-normalized 3-seed <em>t</em> = 120 stationary stochastic ensembles (right).
+        </figcaption>
+      </figure>
+      <div class="callout">
+        <strong>Archived Audit Receipt &amp; Explicit Scope:</strong> Full verbatim audit archived at <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-20-rocket-023.md">Peer Review #20 (<code>023</code>, commit <code>8ad88d1</code>)</a> and synthesized in <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/SYNTHESIS.md">Law #26 &amp; Dead End #25</a>. Single-component Peng&ndash;Robinson cubic EOS, constant transport (&mu;, <em>k</em><sub>th</sub>, <em>D<sub>f</sub></em>), 1-step premixed Arrhenius kinetics, strictly scoped to zero-spinodal regimes (<em>p<sub>r</sub></em> = 1.25 at <em>n</em><sub>rxn</sub> &le; 0.25; <em>p<sub>r</sub></em> = 2.50, 4.00 at <em>n</em><sub>rxn</sub> &le; 0.50).
       </div>
 
       <h2 id="milestone-15">Milestone 15 Update: 11-Equation Non-Isothermal 3D Spray, Liquid-Loading vs. Preheating Decomposition &amp; Supercritical <em>k</em> = 0 Chugging (<code>022</code>)</h2>
@@ -804,7 +837,7 @@ uv run python plasma-nozzles/sim/exp001_mhd_kelvin_helmholtz.py
 uv run python grid-stability/sim/exp001_gfm_placement_and_saturation.py</code></pre>
 
       <p>
-        Next up: <strong>real-gas supercritical Peng&ndash;Robinson EOS and transcritical Widom-line thermoacoustics</strong> in the 3D smooth-bell combustor (compressibility <em>Z</em>(<em>p</em>, <em>T</em>), departure internal energy, sound-speed softening, Gr&uuml;neisen Rayleigh-driving shifts, and cavity retuning across reduced pressures <em>p<sub>r</sub></em> &isin; [1.2, 5.0], <code>rocket-combustion/023</code>), plus feed-line accumulator chug suppression (<code>rocket-combustion/024</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
+        Next up: <strong>passive and active feed-line accumulator / Pogo suppression</strong> coupled to Entry <code>022</code>&rsquo;s 11-equation non-isothermal preheating spray combustor to eliminate supercritical &omega; &approx; 0.125 <em>k</em> = 0 chugging at &psi; = 0.25 and slash the stochastic chugging floor without sacrificing injector stiffness (<code>rocket-combustion/024</code>), plus binary multi-species Peng&ndash;Robinson LOX&ndash;CH4 mixing rules (<code>rocket-combustion/025</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
       </p>
 
       <footer>

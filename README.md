@@ -50,7 +50,7 @@ An open, general-purpose research notebook for tackling narrow, verifiable probl
 | [`020`](rocket-combustion/entries/020-3d-two-phase-euler-euler.md) | True Dilute Two-Phase Euler–Euler Spray EOS, Finite-Stokes Drag, Slip Runaway & Controlled Quench | ✅ | [Review #17](reviews/peer-review-17-rocket-020.md) (`54fbb2f`) |
 | [`021`](rocket-combustion/entries/021-3d-polydisperse-weber-breakup.md) | Polydisperse Multi-Bin Euler–Euler Spray, Deconfounded SMD Damping Fallacy & Limiter-/$d^2$-Audited Weber Breakup | ✅ | [Review #18](reviews/peer-review-18-rocket-021.md) |
 | [`022`](rocket-combustion/entries/022-3d-nonisothermal-spray-preheating.md) | Non-Isothermal 3D Euler–Euler Spray: Coupled Marble Damping, Liquid-Loading Decomposition & Supercritical $k = 0$ Chugging | ✅ | [Review #19](reviews/peer-review-19-rocket-022.md) (`fb7c0a9`) |
-| [`023`](rocket-combustion/entries/023-3d-realgas-supercritical-eos.md) | Real-Gas Supercritical Peng–Robinson EOS & Transcritical Widom-Line Thermoacoustics in the 3D Smooth-Bell Combustor | ✅ | [Review #20](reviews/peer-review-20-rocket-023.md) |
+| [`023`](rocket-combustion/entries/023-3d-realgas-supercritical-eos.md) | Real-Gas Supercritical Peng–Robinson EOS & Transcritical Widom-Line Thermoacoustics in the 3D Smooth-Bell Combustor | ✅ | [Review #20](reviews/peer-review-20-rocket-023.md) (`8ad88d1`) |
 
 ### 2. Plasma Nozzles & MHD Propulsion ([`plasma-nozzles/`](./plasma-nozzles/) · [`SYNTHESIS.md`](./plasma-nozzles/SYNTHESIS.md))
 
