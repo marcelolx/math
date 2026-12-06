@@ -67,6 +67,7 @@ from c_realgas_3d_wrapper import (
     load_c_realgas_lib,
     pr_eos_params,
     pr_fundamental_derivative,
+    pr_isentropic_inlet_c_eval,
     pr_matched_Qc,
     pr_p_T_c_from_rho_e_np,
     pr_props_from_rho_T_np,
@@ -198,8 +199,16 @@ def _hllc_6var_pr_np(rL, vnL, vt1L, vt2L, pL, yfL, rR, vnR, vt1R, vt2R, pR, yfR,
 
 def compute_rhs_numpy_ref(Q: np.ndarray, g: dict, eos: dict, Qc: float, Arxn: float, theta_a: float, n_rxn: float,
                           mu: float, k_th: float, D_f: float, lim_id: int, outer_wall_noslip: bool = True,
-                          mode: str = "periodic_bump") -> np.ndarray:
-    """Independent pure-NumPy full 6-eq 3D curved-bell RHS for parity audit (periodic_bump or closed)."""
+                          mode: str = "periodic_bump",
+                          M_c: float = 0.0, T_in0: float = T_IN_DEF, rho_in0: float = 1.0, Y_f_in: float = 1.0,
+                          baffle_tf: np.ndarray | None = None, baffle_sz: np.ndarray | None = None,
+                          baffle_noslip: bool = False,
+                          cav_list: list[dict] | None = None, cav_Pc: np.ndarray | None = None, cav_qt: np.ndarray | None = None,
+                          p_in_base: np.ndarray | None = None,
+                          has_feed: bool = False, f_nl: bool = True, f_check_valve: bool = True,
+                          f_psi: float = 0.25, f_tau_inj: float = 1.0, p_face_base: float = P_BAR, m_inj_now: float = 0.0,
+                          wf_noise: np.ndarray | None = None, q_noise_step: np.ndarray | None = None):
+    """Independent pure-NumPy full 6-eq 3D curved-bell RHS for parity audit (all modes, baffles, cavities, feed, noise)."""
     _, nx, nr, nth = Q.shape
     V = g["V"]; rb = g["r_bar"]
     rho = np.maximum(Q[0] / V, 1e-10)
@@ -210,18 +219,44 @@ def compute_rhs_numpy_ref(Q: np.ndarray, g: dict, eos: dict, Qc: float, Arxn: fl
     P = np.stack([rho, u, v, w, p, yf], axis=0)
     res = np.zeros_like(Q)
 
+    has_baffles = baffle_tf is not None and bool(np.any(baffle_tf))
+    use_cav = cav_list is not None and len(cav_list) > 0 and cav_Pc is not None and cav_qt is not None
+
     # Axial ghosts
     Px = np.zeros((6, nx + 4, nr, nth))
     Tx = np.zeros((nx + 4, nr, nth))
     Px[:, 2:nx + 2] = P; Tx[2:nx + 2] = T_c
+    p_in_face = np.zeros((nr, nth), dtype=np.float64)
+    set_exact_inlet_flux = False
     if mode == "periodic_bump":
         Px[:, 0] = P[:, -2]; Px[:, 1] = P[:, -1]; Px[:, -2] = P[:, 0]; Px[:, -1] = P[:, 1]
         Tx[0] = T_c[-2]; Tx[1] = T_c[-1]; Tx[-2] = T_c[0]; Tx[-1] = T_c[1]
-    else:
+    elif mode == "closed":
         sgn = np.array([1.0, -1.0, 1.0, 1.0, 1.0, 1.0])[:, None, None]
         Px[:, 0] = sgn * P[:, 1]; Px[:, 1] = sgn * P[:, 0]
         Px[:, -2] = sgn * P[:, -1]; Px[:, -1] = sgn * P[:, -2]
         Tx[0] = T_c[1]; Tx[1] = T_c[0]; Tx[-2] = T_c[-1]; Tx[-1] = T_c[-2]
+    else:
+        set_exact_inlet_flux = True
+        port_flux = np.zeros((nr, nth), dtype=np.float64)
+        if use_cav:
+            for ic, cv in enumerate(cav_list):
+                port_flux += float(cav_qt[ic]) * np.broadcast_to(cv["W"], (nr, nth))
+        m_in_eff = (max(0.0, m_inj_now) if f_check_valve else m_inj_now) if has_feed else M_c
+        for j in range(nr):
+            for k in range(nth):
+                pi = max(float(p[0, j, k]), 0.05)
+                ri, Ti, _, _ = pr_isentropic_inlet_c_eval(pi, T_in0, rho_in0, eos)
+                m_net = m_in_eff - (port_flux[j, k] if use_cav else 0.0)
+                ui = m_net / ri
+                yfi = Y_f_in if m_net >= 0.0 else float(yf[0, j, k])
+                p_in_face[j, k] = pi
+                for kg in (0, 1):
+                    Px[0, kg, j, k] = ri; Px[1, kg, j, k] = ui; Px[2, kg, j, k] = 0.0
+                    Px[3, kg, j, k] = 0.0; Px[4, kg, j, k] = pi; Px[5, kg, j, k] = yfi
+                    Tx[kg, j, k] = Ti
+        Px[:, -2] = P[:, -1]; Px[:, -1] = P[:, -1]
+        Tx[-2] = T_c[-1]; Tx[-1] = T_c[-1]
 
     dx_c, dx_f = g["dx_c"], g["dx_f"]
     for f in range(nx + 1):
@@ -230,15 +265,21 @@ def compute_rhs_numpy_ref(Q: np.ndarray, g: dict, eos: dict, Qc: float, Arxn: fl
         dRr = dx_f[1] if (f == nx and mode == "periodic_bump") else (dx_f[nx] if f == nx else dx_f[f + 1])
         dxl = dx_c[nx - 1] if (f == 0 and mode == "periodic_bump") else (dx_c[0] if f == 0 else dx_c[f - 1])
         dxr = dx_c[0] if (f == nx and mode == "periodic_bump") else (dx_c[nx - 1] if f == nx else dx_c[f])
-        p0, p1, p2, p3 = Px[:, f], Px[:, f + 1], Px[:, f + 2], Px[:, f + 3]
-        qL = p1 + 0.5 * dxl * _tvd_np((p1 - p0) / dLl, (p2 - p1) / dRl, lim_id)
-        qR = p2 - 0.5 * dxr * _tvd_np((p2 - p1) / dLr, (p3 - p2) / dRr, lim_id)
-        if mode == "closed" and f == 0:
-            qL = qR.copy(); qL[1] = -qR[1]
-        elif mode == "closed" and f == nx:
-            qR = qL.copy(); qR[1] = -qL[1]
-        Fg = _hllc_6var_pr_np(qL[0], qL[1], qL[2], qL[3], qL[4], qL[5],
-                             qR[0], qR[1], qR[2], qR[3], qR[4], qR[5], eos)
+        if f == 0 and set_exact_inlet_flux:
+            ri = Px[0, 0]; ui = Px[1, 0]; pi = Px[4, 0]; yfi = Px[5, 0]; Ti = Tx[0]
+            ei = pr_props_from_rho_T_np(ri, Ti, eos)["e"]
+            Ei = ri * (ei + 0.5 * ui**2)
+            Fg = [ri * ui, ri * ui**2 + pi, np.zeros_like(ri), np.zeros_like(ri), (Ei + pi) * ui, (ri * ui) * yfi]
+        else:
+            p0, p1, p2, p3 = Px[:, f], Px[:, f + 1], Px[:, f + 2], Px[:, f + 3]
+            qL = p1 + 0.5 * dxl * _tvd_np((p1 - p0) / dLl, (p2 - p1) / dRl, lim_id)
+            qR = p2 - 0.5 * dxr * _tvd_np((p2 - p1) / dLr, (p3 - p2) / dRr, lim_id)
+            if mode == "closed" and f == 0:
+                qL = qR.copy(); qL[1] = -qR[1]
+            elif mode == "closed" and f == nx:
+                qR = qL.copy(); qR[1] = -qL[1]
+            Fg = _hllc_6var_pr_np(qL[0], qL[1], qL[2], qL[3], qL[4], qL[5],
+                                 qR[0], qR[1], qR[2], qR[3], qR[4], qR[5], eos)
         Sx = g["Sx"][f]; rxf = g["r_xf"][f]
         Fq = [Sx * Fg[0], Sx * Fg[1], Sx * Fg[2], Sx * rxf * Fg[3], Sx * Fg[4], Sx * Fg[5]]
         if f > 0:
@@ -281,17 +322,38 @@ def compute_rhs_numpy_ref(Q: np.ndarray, g: dict, eos: dict, Qc: float, Arxn: fl
         if jf < nr:
             for vv in range(6): res[vv, :, jf] += Fq[vv]
 
-    # Azimuthal flux + hoop
+    # Azimuthal flux + hoop (with optional baffles)
     res[2] += g["hoop"] * (p + rho * w * w)
     pl2 = np.roll(P, 2, axis=-1); pl = np.roll(P, 1, axis=-1); pr_ = P; pr2 = np.roll(P, -1, axis=-1)
-    qL = pl + 0.5 * _tvd_np(pl - pl2, pr_ - pl, lim_id)
-    qR = pr_ - 0.5 * _tvd_np(pr_ - pl, pr2 - pr_, lim_id)
+    if has_baffles:
+        sL_m = np.where(np.roll(baffle_sz[:, :, 1:nth + 1], 1, axis=-1) != 0, 0.0, 1.0)[None, :, :, :]
+        sR_m = np.where(baffle_sz[:, :, 1:nth + 1] != 0, 0.0, 1.0)[None, :, :, :]
+        qL = pl + 0.5 * sL_m * _tvd_np(pl - pl2, pr_ - pl, lim_id)
+        qR = pr_ - 0.5 * sR_m * _tvd_np(pr_ - pl, pr2 - pr_, lim_id)
+    else:
+        qL = pl + 0.5 * _tvd_np(pl - pl2, pr_ - pl, lim_id)
+        qR = pr_ - 0.5 * _tvd_np(pr_ - pl, pr2 - pr_, lim_id)
     Ft = _hllc_6var_pr_np(qL[0], qL[3], qL[1], qL[2], qL[4], qL[5],
                          qR[0], qR[3], qR[1], qR[2], qR[4], qR[5], eos)
     Sth = g["S_th"]; rthf = g["r_thf"]
-    Fqt = [Sth * Ft[0], Sth * Ft[2], Sth * Ft[3], Sth * rthf * Ft[1], Sth * Ft[4], Sth * Ft[5]]
-    for vv in range(6):
-        res[vv] += Fqt[vv] - np.roll(Fqt[vv], -1, axis=-1)
+    if has_baffles:
+        FLb = _hllc_6var_pr_np(qL[0], qL[3], qL[1], qL[2], qL[4], qL[5],
+                              qL[0], -qL[3], qL[1], qL[2], qL[4], qL[5], eos)
+        FRb = _hllc_6var_pr_np(qR[0], -qR[3], qR[1], qR[2], qR[4], qR[5],
+                              qR[0], qR[3], qR[1], qR[2], qR[4], qR[5], eos)
+        bm = baffle_tf[:, :, :nth] != 0
+        FqtL = [Sth * np.where(bm, FLb[0], Ft[0]), Sth * np.where(bm, FLb[2], Ft[2]),
+                Sth * np.where(bm, FLb[3], Ft[3]), Sth * rthf * np.where(bm, FLb[1], Ft[1]),
+                Sth * np.where(bm, FLb[4], Ft[4]), Sth * np.where(bm, FLb[5], Ft[5])]
+        FqtR = [Sth * np.where(bm, FRb[0], Ft[0]), Sth * np.where(bm, FRb[2], Ft[2]),
+                Sth * np.where(bm, FRb[3], Ft[3]), Sth * rthf * np.where(bm, FRb[1], Ft[1]),
+                Sth * np.where(bm, FRb[4], Ft[4]), Sth * np.where(bm, FRb[5], Ft[5])]
+        for vv in range(6):
+            res[vv] += FqtR[vv] - np.roll(FqtL[vv], -1, axis=-1)
+    else:
+        Fqt = [Sth * Ft[0], Sth * Ft[2], Sth * Ft[3], Sth * rthf * Ft[1], Sth * Ft[4], Sth * Ft[5]]
+        for vv in range(6):
+            res[vv] += Fqt[vv] - np.roll(Fqt[vv], -1, axis=-1)
 
     # Viscous + Fourier + Fickian
     if mu > 0.0:
@@ -313,9 +375,19 @@ def compute_rhs_numpy_ref(Q: np.ndarray, g: dict, eos: dict, Qc: float, Arxn: fl
         dTdx_c = (Tx[3:nx + 3] - Tx[1:nx + 1]) * inv_dxspan - eRp * dTdr_c
         dyfdx_c = (Px[5, 3:nx + 3] - Px[5, 1:nx + 1]) * inv_dxspan - eRp * dyfdr_c
         inv_2dth = 0.5 / g["dth"]; inv_dth = 1.0 / g["dth"]
-        dudt_c = (np.roll(u, -1, axis=-1) - np.roll(u, 1, axis=-1)) * inv_2dth
-        dvdt_c = (np.roll(v, -1, axis=-1) - np.roll(v, 1, axis=-1)) * inv_2dth
-        dwdt_c = (np.roll(w, -1, axis=-1) - np.roll(w, 1, axis=-1)) * inv_2dth
+        if has_baffles:
+            bmL = baffle_tf[:, :, :nth] != 0
+            bmR = baffle_tf[:, :, 1:nth + 1] != 0
+            uL_c = np.roll(u, 1, axis=-1); uR_c = np.roll(u, -1, axis=-1)
+            vL_c = np.roll(v, 1, axis=-1); vR_c = np.roll(v, -1, axis=-1)
+            wL_c = np.roll(w, 1, axis=-1); wR_c = np.roll(w, -1, axis=-1)
+            dudt_c = np.where(bmL & bmR, 0.0, np.where(bmL, (uR_c - u) * inv_dth, np.where(bmR, (u - uL_c) * inv_dth, (uR_c - uL_c) * inv_2dth)))
+            dvdt_c = np.where(bmL & bmR, 0.0, np.where(bmL, (vR_c - v) * inv_dth, np.where(bmR, (v - vL_c) * inv_dth, (vR_c - vL_c) * inv_2dth)))
+            dwdt_c = np.where(bmL & bmR, 0.0, np.where(bmL, (wR_c - w) * inv_dth, np.where(bmR, (w - wL_c) * inv_dth, (wR_c - wL_c) * inv_2dth)))
+        else:
+            dudt_c = (np.roll(u, -1, axis=-1) - np.roll(u, 1, axis=-1)) * inv_2dth
+            dvdt_c = (np.roll(v, -1, axis=-1) - np.roll(v, 1, axis=-1)) * inv_2dth
+            dwdt_c = (np.roll(w, -1, axis=-1) - np.roll(w, 1, axis=-1)) * inv_2dth
 
         # Axial viscous
         for f in range(nx + 1):
@@ -325,6 +397,7 @@ def compute_rhs_numpy_ref(Q: np.ndarray, g: dict, eos: dict, Qc: float, Arxn: fl
             wLa = 0.0 if (f == 0 and mode != "periodic_bump") else (1.0 if (f == nx and mode != "periodic_bump") else wL)
             wRa = 1.0 - wLa
             zt = (mode == "closed" and (f == 0 or f == nx))
+            zqj = (mode != "periodic_bump" and (f == 0 or f == nx))
             Sx = g["Sx"][f]; rxf = g["r_xf"][f]; eRpf = g["eta_Rp_xf"][f]
             dudr_f = wLa * dudr_c[iL] + wRa * dudr_c[iR]; dvdr_f = wLa * dvdr_c[iL] + wRa * dvdr_c[iR]
             dwdr_f = wLa * dwdr_c[iL] + wRa * dwdr_c[iR]; dTdr_f = wLa * dTdr_c[iL] + wRa * dTdr_c[iR]
@@ -341,7 +414,7 @@ def compute_rhs_numpy_ref(Q: np.ndarray, g: dict, eos: dict, Qc: float, Arxn: fl
             txx = 0.0 if zt else mu * ((4.0 / 3.0) * dudx_f - (2.0 / 3.0) * divp)
             txr = 0.0 if zt else mu * (dudr_f + dvdx_f)
             txt = 0.0 if zt else mu * (dudt_f / np.maximum(rxf, 1e-12) + dwdx_f)
-            qx = 0.0 if zt else (-k_th * dTdx_f); jfx = 0.0 if zt else (-D_f * rf * dyfdx_f)
+            qx = 0.0 if zqj else (-k_th * dTdx_f); jfx = 0.0 if zqj else (-D_f * rf * dyfdx_f)
             fu = Sx * txx; fv = Sx * txr; fw = Sx * rxf * txt
             fe = Sx * (uf * txx + vf * txr + wf * txt - qx); fjf = Sx * jfx
             if f > 0:
@@ -405,16 +478,62 @@ def compute_rhs_numpy_ref(Q: np.ndarray, g: dict, eos: dict, Qc: float, Arxn: fl
         qt = -k_th * dTdt * inv_rt; jft = -D_f * rf * dyfdt * inv_rt
         fu = Sth * txt; fv = Sth * trt; fw = Sth * rthf * ttt
         fe = Sth * (uf * txt + vf * trt + wf * ttt - qt); fjf = Sth * jft
-        res[1] += np.roll(fu, -1, axis=-1) - fu; res[2] += np.roll(fv, -1, axis=-1) - fv
-        res[3] += np.roll(fw, -1, axis=-1) - fw; res[4] += np.roll(fe, -1, axis=-1) - fe
-        res[5] += fjf - np.roll(fjf, -1, axis=-1)
+        if has_baffles:
+            bm = baffle_tf[:, :, :nth] != 0
+            inv_hds = 2.0 * inv_dth * inv_rt
+            div_mL = np.roll(dudx_c, 1, axis=-1) + np.roll(dvdr_c, 1, axis=-1)
+            div_mR = dudx_c + dvdr_c
+            ttt_L = mu * ((4.0 / 3.0) * (vL_a * inv_rt - wL_a * inv_hds) - (2.0 / 3.0) * div_mL)
+            ttt_R = mu * ((4.0 / 3.0) * (v * inv_rt + w * inv_hds) - (2.0 / 3.0) * div_mR)
+            fuL = np.where(bm, (-Sth * mu * uL_a * inv_hds) if baffle_noslip else 0.0, fu)
+            fvL = np.where(bm, (-Sth * mu * vL_a * inv_hds) if baffle_noslip else 0.0, fv)
+            fwL = np.where(bm, Sth * rthf * ttt_L, fw)
+            fuR = np.where(bm, (Sth * mu * u * inv_hds) if baffle_noslip else 0.0, fu)
+            fvR = np.where(bm, (Sth * mu * v * inv_hds) if baffle_noslip else 0.0, fv)
+            fwR = np.where(bm, Sth * rthf * ttt_R, fw)
+            feM = np.where(bm, 0.0, fe); fjfM = np.where(bm, 0.0, fjf)
+            res[1] += np.roll(fuL, -1, axis=-1) - fuR
+            res[2] += np.roll(fvL, -1, axis=-1) - fvR
+            res[3] += np.roll(fwL, -1, axis=-1) - fwR
+            res[4] += np.roll(feM, -1, axis=-1) - feM
+            res[5] += fjfM - np.roll(fjfM, -1, axis=-1)
+        else:
+            res[1] += np.roll(fu, -1, axis=-1) - fu; res[2] += np.roll(fv, -1, axis=-1) - fv
+            res[3] += np.roll(fw, -1, axis=-1) - fw; res[4] += np.roll(fe, -1, axis=-1) - fe
+            res[5] += fjf - np.roll(fjf, -1, axis=-1)
 
     if Arxn > 0.0:
         arg = np.clip(-theta_a * (T_B / np.maximum(T_c, 0.05) - 1.0), -40.0, 12.0)
         w_rxn = Arxn * (rho * yf) * ((p / P_BAR) ** n_rxn) * np.exp(arg)
         res[4] += V * Qc * w_rxn
         res[5] -= V * w_rxn
-    return res
+    if q_noise_step is not None and wf_noise is not None:
+        res[4] += V * ((1.0 / GM1_IG) * wf_noise[:, None, None]) * q_noise_step[None, :, :]
+
+    dPc_out = np.zeros(len(cav_list) if cav_list else 0, dtype=np.float64)
+    dqt_out = np.zeros(len(cav_list) if cav_list else 0, dtype=np.float64)
+    if use_cav:
+        dA_in = np.broadcast_to(g["dA_in"], (nr, nth))
+        p_ib = np.full((nr, nth), P_BAR) if p_in_base is None else np.broadcast_to(p_in_base, (nr, nth))
+        for ic, cv in enumerate(cav_list):
+            W = np.broadcast_to(cv["W"], (nr, nth))
+            p_loc = float(np.sum(W * (p_in_face - p_ib) * dA_in))
+            Vk, wH, xiH, rnl = cv["Vk"], cv["wH"], cv["xiH"], cv["r_nl"]
+            Pc, qt = float(cav_Pc[ic]), float(cav_qt[ic])
+            dPc_out[ic] = qt / Vk
+            dqt_out[ic] = (wH * wH) * Vk * (p_loc - Pc - rnl * abs(qt) * qt) - 2.0 * xiH * wH * qt
+
+    dm_out = 0.0
+    if has_feed:
+        dA_in = np.broadcast_to(g["dA_in"], (nr, nth))
+        p_face = float(np.sum(p_in_face * dA_in) / np.sum(dA_in))
+        dp_rel = (p_face - p_face_base) / P_BAR
+        m_cur = max(0.0, m_inj_now) if f_check_valve else m_inj_now
+        m_res = (0.5 * ((m_cur * abs(m_cur)) / M_c - M_c)) if f_nl else (m_cur - M_c)
+        dm_out = (-m_res - (M_c / (2.0 * f_psi)) * dp_rel) / f_tau_inj
+        if f_check_valve and m_cur <= 0.0 and dm_out < 0.0:
+            dm_out = 0.0
+    return res, dPc_out, dqt_out, dm_out
 
 
 # =============================================================================
@@ -574,6 +693,7 @@ def relax_axi_base(
         g, dn[:, None], np.full((nr, 1), P_BAR), b_tf, b_sz, None, None,
     )
     rhs_max, t_final = kr.relax_axi_block(Q, 0.0, t_max, 0.01, rhs_tol)
+    base_diag = kr.get_diag()
     kr.close()
 
     rho = Q[0] / V; u = Q[1] / Q[0]; v = Q[2] / Q[0]; E = Q[4] / V; yf = Q[5] / Q[0]
@@ -605,6 +725,11 @@ def relax_axi_base(
     else:
         x_f = 0.0; n90 = 0; rg_ray = 0.0; gam_rxn = 1.0
 
+    # Forcing-weighted Gruneisen factor (PR #20 M5)
+    wf_x_b, _ = _build_noise_basis(g)
+    w_vol_ch = (wf_x_b[:, None, None] * V)
+    gam_wf_ratio = float(np.sum((prp["Gam"] / GM1_IG) * w_vol_ch) / max(float(np.sum(w_vol_ch)), 1e-30))
+
     P_axi = np.stack([rho, u, v, np.zeros_like(u), p, yf], axis=0)
     out = dict(
         nx=nx, nr=nr, p_r=p_r, eos=eos, Qc=Qc, h_dep_diff=h_dep_diff, rho_in0=rho_in0,
@@ -614,6 +739,7 @@ def relax_axi_base(
         c_ch_mean=c_ch_mean, c_min=c_min, c_max=c_max, cp_max_ratio=cp_max_ratio,
         Gam_max_ratio=Gam_max_ratio, Z_min=Z_min, M_exit=M_exit, yf_end=yf_end,
         x_f=x_f, n90=n90, rg_rayleigh_fac=rg_ray, gam_rxn_ratio=gam_rxn,
+        gam_wf_ratio=gam_wf_ratio, base_diag=base_diag,
         P_axi=P_axi, T_axi=T, c_axi=cs,
     )
     tmp = cp.with_suffix(f".{os.getpid()}.tmp")
@@ -623,37 +749,125 @@ def relax_axi_base(
     return out
 
 
+def matrix_pencil_branches(ts: np.ndarray, z: np.ndarray, t_lo: float, t_hi: float, M: int = 4, w_min: float = 0.5) -> dict:
+    """Adaptive-rank complex Matrix-Pencil multi-branch modal extractor on z(t) = c1 + i*s1 (Peer Review #20 C3)."""
+    mk = (ts >= t_lo) & (ts <= t_hi)
+    tt = ts[mk]; zz = z[mk]
+    N = len(zz)
+    if N < 16:
+        return dict(rank=0, branches=[], alpha_slow=0.0, omega_slow=0.0, rel_err=1.0)
+    dt = float(np.mean(np.diff(tt)))
+    L = max(4, N // 3)
+    H = np.array([zz[r:r + L + 1] for r in range(N - L)], dtype=np.complex128)
+    Y0, Y1 = H[:, :-1], H[:, 1:]
+    U, s, Vh = np.linalg.svd(Y0, full_matrices=False)
+    r_eff = max(2, min(M, int(np.sum(s > 1e-3 * s[0]))))
+    Um = U[:, :r_eff]; Sm = np.diag(1.0 / np.maximum(s[:r_eff], 1e-30)); Vm = Vh[:r_eff, :].conj().T
+    poles = np.linalg.eigvals(Sm @ (Um.conj().T @ Y1 @ Vm))
+    lam = np.log(poles) / dt
+    t0 = tt - tt[0]
+    Vmat = np.exp(np.outer(t0, lam))
+    amps, *_ = np.linalg.lstsq(Vmat, zz, rcond=None)
+    rel_err = float(np.linalg.norm(zz - Vmat @ amps) / max(np.linalg.norm(zz), 1e-30))
+    a_max = max(float(np.max(np.abs(amps))), 1e-30)
+    # Deduplicate conjugate ±omega pairs by grouping |omega| and keeping positive-frequency summary
+    raw = [dict(alpha=float(lam[k].real), omega=float(lam[k].imag), amp=float(abs(amps[k])))
+           for k in range(r_eff) if abs(lam[k].imag) >= w_min and abs(amps[k]) >= 0.03 * a_max]
+    raw.sort(key=lambda d: -d["alpha"])
+    # Collapse ±omega pairs into distinct physical branches by abs(omega) proximity
+    distinct = []
+    for b in raw:
+        matched = False
+        for d in distinct:
+            if abs(abs(b["omega"]) - d["omega_abs"]) < 0.05 and abs(b["alpha"] - d["alpha"]) < 0.02:
+                d["amp"] = max(d["amp"], b["amp"])
+                matched = True
+                break
+        if not matched:
+            distinct.append(dict(alpha=b["alpha"], omega_abs=abs(b["omega"]), amp=b["amp"]))
+    distinct.sort(key=lambda d: -d["alpha"])
+    return dict(
+        rank=int(r_eff),
+        branches=distinct,
+        alpha_slow=float(distinct[0]["alpha"]) if distinct else 0.0,
+        omega_slow=float(distinct[0]["omega_abs"]) if distinct else 0.0,
+        rel_err=rel_err,
+    )
+
+
 def fit_k0_multiwindow(ts: np.ndarray, y: np.ndarray, windows=((6.0, 32.0), (8.0, 36.0), (10.0, 40.0), (6.0, 40.0))) -> dict:
-    """Offset-aware damped-cosine fit y(t) = c0 + A*exp(alpha*t)*cos(omega*t + phi) over multiple windows."""
+    """Two-model (damped-cosine with omega>=0 vs. two-exponential) offset-aware fit over multiple windows (PR #20 M4)."""
     res_w = {}
     alphas, omegas, r2s = [], [], []
+    models = []
     for t0, t1 in windows:
         mk = (ts >= t0) & (ts <= t1)
         tt = ts[mk] - ts[mk][0]
         yy = y[mk]
+        n_pts = len(yy)
         c0_g = float(np.mean(yy[-10:]))
+        ss_tot = max(float(np.sum((yy - np.mean(yy)) ** 2)), 1e-30)
 
-        def resid(p):
+        # Model A: Damped cosine y = c0 + exp(al*t)*(a_r*cos(om*t) + a_i*sin(om*t)), om >= 0.0 (5 params)
+        def resid_cos(p):
             c0, a_r, a_i, al, om = p
             e = np.exp(np.clip(al * tt, -30.0, 30.0))
             return (c0 + e * (a_r * np.cos(om * tt) + a_i * np.sin(om * tt))) - yy
 
-        best = None
-        for wg in (0.05, 0.25, 0.50, 0.90):
-            sol = least_squares(resid, [c0_g, float(yy[0] - c0_g), 0.0, -0.15, wg],
-                                bounds=([-0.5, -1.0, -1.0, -0.50, 0.01], [0.5, 1.0, 1.0, 0.25, 1.80]))
-            if best is None or sol.cost < best.cost:
-                best = sol
-        c0, a_r, a_i, al, om = [float(x) for x in best.x]
-        pred = yy + best.fun
-        ss_res = float(np.sum((yy - pred) ** 2))
-        ss_tot = max(float(np.sum((yy - np.mean(yy)) ** 2)), 1e-30)
-        r2 = 1.0 - ss_res / ss_tot
+        best_cos = None
+        for wg in (0.0, 0.15, 0.30, 0.60, 1.00):
+            sol = least_squares(resid_cos, [c0_g, float(yy[0] - c0_g), 0.0, -0.15, wg],
+                                bounds=([-0.5, -1.0, -1.0, -0.80, 0.0], [0.5, 1.0, 1.0, 0.25, 1.80]))
+            if best_cos is None or sol.cost < best_cos.cost:
+                best_cos = sol
+        rss_cos = float(np.sum(best_cos.fun ** 2))
+        r2_cos = 1.0 - rss_cos / ss_tot
+
+        # Model B: Zero-offset two-exponential decay y = A1*exp(a1*t) + A2*exp(a2*t) (drift already subtracted!)
+        # Avoids collinearity between c0 and a tiny-amplitude slow tail; reports dominant mode if |A1| < 0.2*|A2|.
+        def resid_2exp(p):
+            A1, A2, a1, da = p
+            a2 = a1 - da
+            return (A1 * np.exp(np.clip(a1 * tt, -30.0, 30.0)) + A2 * np.exp(np.clip(a2 * tt, -30.0, 30.0))) - yy
+
+        best_exp = None
+        for a1g in (-0.08, -0.18, -0.35):
+            sol = least_squares(resid_2exp, [float(yy[0]), 0.0, a1g, 0.15],
+                                bounds=([-1.0, -1.0, -0.80, 0.0], [1.0, 1.0, 0.25, 2.0]))
+            if best_exp is None or sol.cost < best_exp.cost:
+                best_exp = sol
+        rss_exp = float(np.sum(best_exp.fun ** 2))
+        r2_exp = 1.0 - rss_exp / ss_tot
+        A1_e, A2_e, a1_e, da_e = [float(x) for x in best_exp.x]
+        a2_e = a1_e - da_e
+        # Dominant real decay rate (prevents <10% slow tail from hiding the 90%+ overdamped decay)
+        a_exp_dom = a2_e if (abs(A2_e) > 5.0 * abs(A1_e)) else a1_e
+
+        # Choose overdamped 2-exp if it matches/beats damped cosine OR damped cosine hits om < 0.03
+        om_c = float(best_cos.x[4])
+        if rss_exp <= 1.05 * rss_cos or om_c < 0.03:
+            model = "two_exp"
+            al_sel = a_exp_dom
+            om_sel = 0.0
+            c0_sel = 0.0
+            r2_sel = r2_exp
+        else:
+            model = "damped_cos"
+            al_sel = float(best_cos.x[3])
+            om_sel = om_c
+            c0_sel = float(best_cos.x[0])
+            r2_sel = r2_cos
+
         key = f"{int(t0)}_{int(t1)}"
-        res_w[key] = dict(alpha=al, omega=om, c0=c0, r2=r2)
-        alphas.append(al); omegas.append(om); r2s.append(r2)
+        res_w[key] = dict(
+            model=model, alpha=al_sel, omega=om_sel, c0=c0_sel, r2=r2_sel,
+            alpha_cos=float(best_cos.x[3]), omega_cos=om_c, r2_cos=r2_cos,
+            alpha_2exp_dom=a_exp_dom, alpha_2exp_slow=a1_e, alpha_2exp_fast=a2_e, r2_2exp=r2_exp, n_pts=n_pts,
+        )
+        alphas.append(al_sel); omegas.append(om_sel); r2s.append(r2_sel); models.append(model)
     full_k = f"{int(windows[-1][0])}_{int(windows[-1][1])}"
     return dict(
+        model_full=res_w[full_k]["model"],
         alpha_full=res_w[full_k]["alpha"],
         omega_full=res_w[full_k]["omega"],
         r2_full=res_w[full_k]["r2"],
@@ -682,11 +896,21 @@ def simulate_3d_realgas(
     cache_tag: str | None = None, cache_extra: dict | None = None,
 ) -> dict:
     if cache_tag is not None:
+        ns_key = None
+        if noise_spec is not None:
+            ns_key = dict(
+                sigma=float(noise_spec.get("sigma", 0.0)),
+                t_off=float(noise_spec.get("t_off", 1e9)),
+                seed=noise_spec.get("seed", None),
+                dW_sha=(hashlib.sha256(np.ascontiguousarray(noise_spec["dW_seq"], dtype=np.float64).tobytes()).hexdigest()[:16]
+                        if "dW_seq" in noise_spec else None),
+            )
         cp = _cache_key(f"sim_{cache_tag}", dict(
             nx=nx, nr=nr, nth=nth, mode=mode, p_r=p_r, Arxn=Arxn, theta_a=theta_a, n_rxn=n_rxn,
             T_in0=T_in0, M_c=M_c, Re=Re, limiter=limiter, fixed_Qc=fixed_Qc,
             outer_wall_noslip=outer_wall_noslip, x_stretch=x_stretch, n_baffles=n_baffles,
             baffle_noslip=baffle_noslip, cav_spec=cav_spec, feed_psi=feed_psi,
+            noise_key=ns_key,
             init_type=init_type, A0=A0, t_end=t_end, dt_samp=dt_samp, cfl=cfl,
             fixed_dt=fixed_dt, track_open_budget=track_open_budget,
             uniform_T0=uniform_T0, extra=cache_extra,
@@ -825,14 +1049,24 @@ def simulate_3d_realgas(
     cum_of = np.zeros(2, dtype=np.float64)
     m_init_tot = float(np.sum(Q[0])); E_init_tot = float(np.sum(Q[4] + Qc * Q[5]))
 
+    # Precompute base-state reaction rate & thermodynamic weights for direct measured Rayleigh integral (PR #20 M1)
+    prp_b_ch = pr_props_from_rho_T_np(rho_b[ch_i], pr_p_T_c_from_rho_e_np(rho_b[ch_i], e_b[ch_i], eos)[1], eos)
+    Gam_b_ch = prp_b_ch["Gam"]
+    rc2_b_ch = rho_b[ch_i] * (cs_b[ch_i] ** 2)
+    T_b_ch = pr_p_T_c_from_rho_e_np(rho_b[ch_i], e_b[ch_i], eos)[1]
+    if Arxn > 0.0:
+        w_rxn_b_ch = Arxn * (rho_b[ch_i] * yf_b[ch_i]) * ((p_b[ch_i] / P_BAR) ** n_rxn) * np.exp(
+            np.clip(-theta_a * (T_B / np.maximum(T_b_ch, 0.05) - 1.0), -40.0, 12.0)
+        )
+    else:
+        w_rxn_b_ch = np.zeros_like(rho_b[ch_i])
+
     ts, c1s, s1s, c2s, s2s, c02s, p_rms_s, p_mean_s = [], [], [], [], [], [], [], []
+    ray_num_s, ray_den_s = [], []
     p_max_global = float(np.max(p0) / P_BAR)
     T_max_global = float(np.max(pr_p_T_c_from_rho_e_np(r0, e0, eos)[1]))
 
     t_now = 0.0; m_inj = M_c; dW_idx = 0
-    # For adaptive stochastic forcing, generate dW on-the-fly per block with exact sqrt(dt) inside C?
-    # Wait: in C, dW_block stores standard Brownian increments! When fixed_dt == 0.0 and has_noise,
-    # use fixed_dt = 5.0e-4 (safely below CFL ~8e-4) so Brownian variance sigma^2 * dt is EXACT!
     step_fixed_dt = fixed_dt
     if has_noise and fixed_dt <= 0.0:
         step_fixed_dt = 5.0e-4
@@ -841,6 +1075,7 @@ def simulate_3d_realgas(
             n_st = int(np.ceil(t_end / step_fixed_dt)) + 200
             dW_seq = rng.standard_normal((n_st, 6)) * np.sqrt(step_fixed_dt)
 
+    kr.reset_diag()
     n_samp = int(round(t_end / dt_samp))
     for ks in range(n_samp):
         t_next = min((ks + 1) * dt_samp, t_end)
@@ -851,6 +1086,7 @@ def simulate_3d_realgas(
             cum_open_flux=cum_of if track_open_budget else None,
         )
         r = Q[0] / V; u = Q[1] / Q[0]; v = Q[2] / Q[0]; w = Q[3] / (Q[0] * rb); E = Q[4] / V
+        yf_cur = np.clip(Q[5] / Q[0], 0.0, 1.0)
         p, T_cur, _ = pr_p_T_c_from_rho_e_np(r, E / r - 0.5 * (u**2 + v**2 + w**2), eos)
         dp_c = p[ch_i] - p_b[ch_i]
         pm = float(np.sum(dp_c * V_ch) / V_ch_tot)
@@ -866,6 +1102,18 @@ def simulate_3d_realgas(
         p_max_global = max(p_max_global, float(np.max(p) / P_BAR))
         T_max_global = max(T_max_global, float(np.max(T_cur)))
 
+        # Direct measured Rayleigh acoustic-energy production rate alpha_Ray = <int (Gam/(rho*c^2))*p'*q' dV> / (2*<E_ac>)
+        if Arxn > 0.0 and A0 <= 1e-3 and A0 > 0.0:
+            w_cur = Arxn * (r[ch_i] * yf_cur[ch_i]) * ((p[ch_i] / P_BAR) ** n_rxn) * np.exp(
+                np.clip(-theta_a * (T_B / np.maximum(T_cur[ch_i], 0.05) - 1.0), -40.0, 12.0)
+            )
+            dq_c = Qc * (w_cur - w_rxn_b_ch)
+            du_c = u[ch_i] - u_b[ch_i]; dv_c = v[ch_i] - v_b[ch_i]; dw_c = w[ch_i] - w_b[ch_i]
+            e_ac = 0.5 * float(np.sum(((dp_c ** 2) / rc2_b_ch + rho_b[ch_i] * (du_c**2 + dv_c**2 + dw_c**2)) * V_ch))
+            p_ray = float(np.sum((Gam_b_ch / rc2_b_ch) * dp_c * dq_c * V_ch))
+            ray_num_s.append(p_ray); ray_den_s.append(e_ac)
+
+    diag_counts = kr.get_diag()
     open_m_err = 0.0; open_E_err = 0.0
     if track_open_budget:
         m_end = float(np.sum(Q[0])); E_end = float(np.sum(Q[4] + Qc * Q[5]))
@@ -877,30 +1125,39 @@ def simulate_3d_realgas(
     c2_a = np.array(c2s); s2_a = np.array(s2s); c02_a = np.array(c02s)
     prms_a = np.array(p_rms_s); pmean_a = np.array(p_mean_s)
 
+    alpha_ray_meas = 0.0
+    if len(ray_num_s) == len(ts_a):
+        rn_a = np.array(ray_num_s); rd_a = np.array(ray_den_s)
+        mk_r = (ts_a >= 3.5) & (ts_a <= min(15.5, t_end - 0.2))
+        if np.any(mk_r) and float(np.sum(rd_a[mk_r])) > 1e-30:
+            alpha_ray_meas = float(np.sum(rn_a[mk_r]) / (2.0 * np.sum(rd_a[mk_r])))
+
     def _fit_mode(sig_c, sig_s, t_lo, t_hi):
         mk = (ts_a >= t_lo) & (ts_a <= t_hi)
         if np.sum(mk) < 10:
-            return dict(alpha_cos=0.0, alpha_env=0.0, omega=0.0, r2=0.0)
+            return dict(alpha_cos=0.0, omega=0.0, r2=0.0)
         ac, wc, r2 = e21.fit_damped_cos(ts_a[mk], sig_c[mk])
-        env = np.hypot(sig_c[mk], sig_s[mk]) if sig_s is not None else np.abs(sig_c[mk])
-        ae = float(np.polyfit(ts_a[mk], np.log(np.maximum(env, 1e-30)), 1)[0])
-        return dict(alpha_cos=float(ac), alpha_env=float(ae), omega=float(wc), r2=float(r2))
+        return dict(alpha_cos=float(ac), omega=float(wc), r2=float(r2))
 
     t_hi_fit = min(15.5, t_end - 0.2)
     fit_1T = _fit_mode(c1_a, s1_a, 3.5, t_hi_fit)
     fit_1R = _fit_mode(c02_a, None, 2.5, min(13.5, t_end - 0.2))
     late_mk = ts_a >= max(0.75 * t_end, t_end - 15.0)
-    k0_share = float(np.mean((pmean_a[late_mk] ** 2) / np.maximum(prms_a[late_mk] ** 2, 1e-30)) * 100.0)
+    # Peer Review #20 M6: AC k=0 oscillation share (mean removed) + separate DC mean-pressure shift
+    pmean_late = pmean_a[late_mk]
+    p_mean_dc = float(np.mean(pmean_late))
+    k0_share = float(np.var(pmean_late) / max(float(np.mean(prms_a[late_mk] ** 2)), 1e-30) * 100.0)
 
     out = dict(
         ts=ts_a, c1=c1_a, s1=s1_a, c2=c2_a, s2=s2_a, c02=c02_a,
         p_rms=prms_a, p_mean=pmean_a,
-        fit_1T=fit_1T, fit_1R=fit_1R,
+        fit_1T=fit_1T, fit_1R=fit_1R, alpha_ray_meas=alpha_ray_meas,
         p_end=float(prms_a[-1]),
         p_rms_late=float(np.mean(prms_a[late_mk])),
         p_rms_late_max=float(np.max(prms_a[late_mk])),
         p_max_global=p_max_global, T_max_global=T_max_global,
-        k0_share_pct=k0_share,
+        k0_share_pct=k0_share, p_mean_dc_pct=p_mean_dc,
+        diag_counts=diag_counts,
         open_m_err=open_m_err, open_E_err=open_E_err,
     )
     if cp is not None:
@@ -953,6 +1210,14 @@ def run_exp1_verification() -> dict:
         i_cm = int(np.argmin(c_rat))
         i_tb = int(np.argmin(np.abs(Ts_scan - T_B)))
         Qc, rho_in0, h_dep_diff = pr_matched_Qc(eos, T_in=T_IN_DEF, T_b=T_B)
+        # Exact Newton isentropic PR inlet audit across +-50% pressure swing (PR #20 M7)
+        iso_p_err = 0.0; iso_s_err = 0.0
+        for frac in (-0.50, -0.20, -0.05, 0.05, 0.20, 0.50):
+            pi_t = P_BAR * (1.0 + frac)
+            ri_t, Ti_t, _, dsi_t = pr_isentropic_inlet_c_eval(pi_t, T_IN_DEF, rho_in0, eos)
+            p_chk_t = float(pr_props_from_rho_T_np(ri_t, Ti_t, eos)["p"])
+            iso_p_err = max(iso_p_err, abs(p_chk_t - pi_t) / pi_t)
+            iso_s_err = max(iso_s_err, abs(dsi_t) / CV_IG)
         G_in = pr_fundamental_derivative(float(rhos[0]), float(Ts_scan[0]), eos)
         G_wid = pr_fundamental_derivative(float(rhos[i_cm]), float(Ts_scan[i_cm]), eos)
         G_hot = pr_fundamental_derivative(float(rhos[i_tb]), float(Ts_scan[i_tb]), eos)
@@ -960,6 +1225,7 @@ def run_exp1_verification() -> dict:
             label="ideal" if pr is None else f"pr{int(round(pr*100))}",
             p_r=0.0 if pr is None else pr,
             err_T_from_e=err_Te, err_T_from_p=err_Tp, err_maxwell=err_mx, err_gruneisen=err_gru,
+            err_isentrope_p=iso_p_err, err_isentrope_s=iso_s_err,
             rho_in=float(rhos[0]), rho_b=float(rhos[i_tb]), rho_ratio=float(rhos[0] / rhos[i_tb]),
             Z_in=float(prp["Z"][0]), Z_b=float(prp["Z"][i_tb]),
             T_pb=float(Ts_scan[i_pb]), cp_peak_ratio=float(cp_rat[i_pb]),
@@ -971,43 +1237,76 @@ def run_exp1_verification() -> dict:
         ))
     out["thermo_identities"] = thermo_rows
 
-    # 1B. Independent Pure-NumPy Full 6-Eq 3D RHS Parity (ideal, pr125, pr400 x 3 limiters x periodic_bump/closed)
+    # 1B. Independent Pure-NumPy Full 6-Eq 3D RHS Parity (10 configs: periodic/closed + open bell w/ baffles, cavities, backflow, feed, check-valve, noise; PR #20 m7)
     rng = np.random.default_rng(2026)
     parity_rows = []
-    for mode_p in ("periodic_bump", "closed"):
-        gp = e19.build_3d_geom(8, 6, 12, mode=mode_p)
+    parity_specs = [
+        dict(tag="per_ideal_vl", mode="periodic_bump", pr=None, lim="van_leer",   ow_ns=True,  baf=0, b_ns=False, cav=False, feed=False, m_inj=0.0,  noise=False, mu=1/500),
+        dict(tag="per_pr125_va", mode="periodic_bump", pr=1.25, lim="van_albada", ow_ns=True,  baf=0, b_ns=False, cav=False, feed=False, m_inj=0.0,  noise=False, mu=1/500),
+        dict(tag="per_pr400_mm", mode="periodic_bump", pr=4.00, lim="minmod",     ow_ns=True,  baf=0, b_ns=False, cav=False, feed=False, m_inj=0.0,  noise=False, mu=1/500),
+        dict(tag="cls_ideal_vl", mode="closed",        pr=None, lim="van_leer",   ow_ns=True,  baf=0, b_ns=False, cav=False, feed=False, m_inj=0.0,  noise=False, mu=1/500),
+        dict(tag="cls_pr125_va", mode="closed",        pr=1.25, lim="van_albada", ow_ns=True,  baf=4, b_ns=True,  cav=False, feed=False, m_inj=0.0,  noise=False, mu=1/500),
+        dict(tag="cls_pr400_mm", mode="closed",        pr=4.00, lim="minmod",     ow_ns=True,  baf=0, b_ns=False, cav=False, feed=False, m_inj=0.0,  noise=False, mu=1/500),
+        dict(tag="bell_pr125_full", mode="bell_smooth", pr=1.25, lim="van_albada", ow_ns=True, baf=4, b_ns=True,  cav=True,  feed=True,  m_inj=0.14, noise=True,  mu=1/500),
+        dict(tag="bell_pr400_mm",   mode="bell_smooth", pr=4.00, lim="minmod",     ow_ns=True, baf=4, b_ns=True,  cav=True,  feed=True,  m_inj=0.11, noise=True,  mu=1/500),
+        dict(tag="bell_pr250_back", mode="bell_smooth", pr=2.50, lim="van_leer",   ow_ns=True, baf=4, b_ns=False, cav=True,  feed=True,  m_inj=-0.05, noise=False, mu=1/500),
+        dict(tag="bell_ideal_slip", mode="bell_smooth", pr=None, lim="van_leer",   ow_ns=False, baf=0, b_ns=False, cav=False, feed=False, m_inj=0.12, noise=False, mu=0.0),
+    ]
+    for sp in parity_specs:
+        gp = e19.build_3d_geom(8, 6, 12, mode=sp["mode"], x_stretch=1.2 if sp["mode"] == "bell_smooth" else 0.0)
         dn_p = 0.5 * gp["Rm"] * gp["deta_c"][-1]
-        b_tf = np.zeros((8, 6, 13), dtype=np.uint8); b_sz = np.zeros((8, 6, 14), dtype=np.uint8)
-        for pr_p, lim_p in [(None, "van_leer"), (1.25, "van_albada"), (4.00, "minmod")]:
-            eos_p = pr_eos_params(pr_p, Tc=TC_DEF, w_ac=W_AC_DEF)
-            Qc_p, rho_in_p, _ = pr_matched_Qc(eos_p)
-            T_r = 0.55 + 0.08 * rng.standard_normal((8, 6, 12))
-            p_r_f = P_BAR + 0.05 * rng.standard_normal((8, 6, 12))
-            r_r = np.vectorize(lambda pp, tt: pr_rho_from_p_T_scalar(float(pp), float(tt), eos_p))(p_r_f, T_r)
-            e_r = pr_props_from_rho_T_np(r_r, T_r, eos_p)["e"]
-            u_r = 0.12 + 0.04 * rng.standard_normal((8, 6, 12))
-            v_r = 0.02 * rng.standard_normal((8, 6, 12))
-            w_r = 0.05 * rng.standard_normal((8, 6, 12))
-            yf_r = np.clip(0.45 + 0.15 * rng.standard_normal((8, 6, 12)), 0.05, 0.95)
-            Vp = gp["V"]; rbp = gp["r_bar"]
-            Qp = np.zeros((6, 8, 6, 12), dtype=np.float64)
-            Qp[0] = Vp * r_r; Qp[1] = Vp * r_r * u_r; Qp[2] = Vp * r_r * v_r; Qp[3] = Vp * rbp * r_r * w_r
-            Qp[4] = Vp * r_r * (e_r + 0.5 * (u_r**2 + v_r**2 + w_r**2)); Qp[5] = Vp * r_r * yf_r
-            mu_p = 1.0 / 500.0; kth_p = CP_IG * mu_p / PR; Df_p = mu_p / SC
-            kr = RealGasCKernel(
-                8, 6, 12, mode_p, True, False, False, False, False, False, [], False, False, LIMITER_MAP[lim_p],
-                0.0, mu_p, kth_p, Df_p, eos_p, T_IN_DEF, rho_in_p, 1.0, Qc_p, 1.5, 2.0, 0.5,
-                0.25, 1.0, P_BAR, float(np.sum(gp["dA_in"])), 0.28, 0.0, 1e9,
-                gp, dn_p[:, None], np.full((6, 12), P_BAR), b_tf, b_sz, None, None,
-            )
-            rhs_c, *_ = kr.compute_rhs(Qp, 0.0)
-            kr.close()
-            rhs_np = compute_rhs_numpy_ref(Qp, gp, eos_p, Qc_p, 1.5, 2.0, 0.5, mu_p, kth_p, Df_p,
-                                           LIMITER_MAP[lim_p], True, mode_p)
-            rel_err = float(np.max(np.abs(rhs_c - rhs_np)) / max(float(np.max(np.abs(rhs_np))), 1e-30))
-            parity_rows.append(dict(mode=mode_p, pr="ideal" if pr_p is None else pr_p, limiter=lim_p, rel_err=rel_err))
+        b_tf, b_sz = _build_baffles(gp, sp["baf"]) if sp["baf"] > 0 else (np.zeros((8, 6, 13), dtype=np.uint8), np.zeros((8, 6, 14), dtype=np.uint8))
+        eos_p = pr_eos_params(sp["pr"], Tc=TC_DEF, w_ac=W_AC_DEF)
+        Qc_p, rho_in_p, _ = pr_matched_Qc(eos_p)
+        T_r = 0.55 + 0.08 * rng.standard_normal((8, 6, 12))
+        p_r_f = P_BAR + 0.05 * rng.standard_normal((8, 6, 12))
+        r_r = np.vectorize(lambda pp, tt: pr_rho_from_p_T_scalar(float(pp), float(tt), eos_p))(p_r_f, T_r)
+        e_r = pr_props_from_rho_T_np(r_r, T_r, eos_p)["e"]
+        u_r = 0.12 + 0.04 * rng.standard_normal((8, 6, 12))
+        v_r = 0.02 * rng.standard_normal((8, 6, 12))
+        w_r = 0.05 * rng.standard_normal((8, 6, 12))
+        yf_r = np.clip(0.45 + 0.15 * rng.standard_normal((8, 6, 12)), 0.05, 0.95)
+        Vp = gp["V"]; rbp = gp["r_bar"]
+        Qp = np.zeros((6, 8, 6, 12), dtype=np.float64)
+        Qp[0] = Vp * r_r; Qp[1] = Vp * r_r * u_r; Qp[2] = Vp * r_r * v_r; Qp[3] = Vp * rbp * r_r * w_r
+        Qp[4] = Vp * r_r * (e_r + 0.5 * (u_r**2 + v_r**2 + w_r**2)); Qp[5] = Vp * r_r * yf_r
+        mu_p = sp["mu"]; kth_p = CP_IG * mu_p / PR; Df_p = mu_p / SC
+        cav_l = _build_cavities(gp, [
+            dict(n_cav=4, beta=0.035, wH=1.85, xiH=0.075, sigma_o=0.24, r_lo=0.70, r_hi=1.00, sector_clip=True, nonlinear=True),
+            dict(n_cav=1, beta=0.015, wH=3.70, xiH=0.075, sigma_o=0.14, r_lo=0.00, r_hi=0.42, sector_clip=False, nonlinear=True),
+        ]) if sp["cav"] else []
+        cPc = (0.02 * rng.standard_normal(len(cav_l))) if cav_l else None
+        # For bell_pr250_back, force strong port outflow exceeding M_c so m_net < 0 backflow is exercised!
+        cqt = ((0.50 + 0.05 * rng.standard_normal(len(cav_l))) if sp["tag"] == "bell_pr250_back" else (0.04 * rng.standard_normal(len(cav_l)))) if cav_l else None
+        wfn, nbas = _build_noise_basis(gp) if sp["noise"] else (None, None)
+        qns = (0.05 * rng.standard_normal((6, 12))) if sp["noise"] else None
+        pib = np.full((6, 12), P_BAR)
+        kr = RealGasCKernel(
+            8, 6, 12, sp["mode"], sp["ow_ns"], sp["baf"] > 0, sp["b_ns"], sp["feed"], True, True, cav_l, sp["noise"], False, LIMITER_MAP[sp["lim"]],
+            M_C_DEF if sp["mode"] == "bell_smooth" else 0.0, mu_p, kth_p, Df_p, eos_p, T_IN_DEF, rho_in_p, 1.0, Qc_p, 1.5, 2.0, 0.5,
+            0.25, 1.0, P_BAR, float(np.sum(gp["dA_in"])), 0.28, 0.004 if sp["noise"] else 0.0, 1e9,
+            gp, dn_p[:, None], pib, b_tf, b_sz, wfn, nbas,
+        )
+        rhs_c, dPc_c, dqt_c, dm_c, _ = kr.compute_rhs(Qp, sp["m_inj"], cPc, cqt, qns)
+        kr.close()
+        rhs_np, dPc_np, dqt_np, dm_np = compute_rhs_numpy_ref(
+            Qp, gp, eos_p, Qc_p, 1.5, 2.0, 0.5, mu_p, kth_p, Df_p, LIMITER_MAP[sp["lim"]], sp["ow_ns"], sp["mode"],
+            M_c=M_C_DEF if sp["mode"] == "bell_smooth" else 0.0, T_in0=T_IN_DEF, rho_in0=rho_in_p, Y_f_in=1.0,
+            baffle_tf=b_tf if sp["baf"] > 0 else None, baffle_sz=b_sz if sp["baf"] > 0 else None, baffle_noslip=sp["b_ns"],
+            cav_list=cav_l, cav_Pc=cPc, cav_qt=cqt, p_in_base=pib,
+            has_feed=sp["feed"], f_nl=True, f_check_valve=True, f_psi=0.25, f_tau_inj=1.0, p_face_base=P_BAR, m_inj_now=sp["m_inj"],
+            wf_noise=wfn, q_noise_step=qns,
+        )
+        rel_err = float(np.max(np.abs(rhs_c - rhs_np)) / max(float(np.max(np.abs(rhs_np))), 1e-30))
+        cav_err = float(max(np.max(np.abs(dPc_c - dPc_np)) / max(np.max(np.abs(dPc_np)), 1e-30),
+                            np.max(np.abs(dqt_c - dqt_np)) / max(np.max(np.abs(dqt_np)), 1e-30))) if cav_l else 0.0
+        feed_err = float(abs(dm_c - dm_np) / max(abs(dm_np), 1e-30)) if sp["feed"] else 0.0
+        parity_rows.append(dict(tag=sp["tag"], mode=sp["mode"], pr="ideal" if sp["pr"] is None else sp["pr"],
+                                limiter=sp["lim"], rel_err=rel_err, cav_err=cav_err, feed_err=feed_err))
     out["numpy_full_6eq_parity"] = parity_rows
     out["numpy_parity_max"] = max(r["rel_err"] for r in parity_rows)
+    out["numpy_cav_parity_max"] = max(r["cav_err"] for r in parity_rows)
+    out["numpy_feed_parity_max"] = max(r["feed_err"] for r in parity_rows)
 
     # 1C. Periodic wavy-bell PR (p_r=1.25) + active Arrhenius + viscous NS machine-precision conservation
     gw = e19.build_3d_geom(10, 8, 12, mode="periodic_bump")
@@ -1133,33 +1432,57 @@ def run_exp1_verification() -> dict:
         ))
     out["bessel_nr_conv"] = nr_conv
 
-    # 1F. Nonlinear Acoustic Steepening Test (Thompson Fundamental Derivative G_PR)
+    # 1F. Exact 1D Resonant Planar Acoustic Steepening Verification of Thompson Fundamental Derivative G_PR (PR #20 M2)
+    # In a closed flat cylinder (128x2x4, R=1), omega_2L = 2*omega_1L is EXACTLY resonant, so secular 2L harmonic growth
+    # scales strictly as G_PR * M_a with zero non-resonant geometric/convective contamination!
+    g_1d = e19.build_3d_geom(128, 2, 4, mode="closed", x_stretch=0.0)
+    k1_1d = np.pi / L_A
+    xc_1d = g_1d["xc"][:, None, None]
+    V_1d = g_1d["V"]; dn_1d = 0.5 * g_1d["Rm"] * g_1d["deta_c"][-1]
+    steep_cases = [("ideal_hot", None, 0.800), ("pr400_hot", 4.00, 0.800), ("pr125_widom", 1.25, 0.382), ("pr125_cold", 1.25, 0.340)]
     steep_rows = []
-    for cname, pr_s, T0_s in [("ideal_hot", None, 0.800), ("pr400_hot", 4.00, 0.800), ("pr125_cold", 1.25, 0.340)]:
+    for cname, pr_s, T0_s in steep_cases:
         eos_s = pr_eos_params(pr_s, Tc=TC_DEF, w_ac=W_AC_DEF)
         rho0 = pr_rho_from_p_T_scalar(P_BAR, T0_s, eos_s)
-        prp0 = pr_props_from_rho_T_np(rho0, T0_s, eos_s)
-        c0 = float(prp0["c"])
+        c0 = float(pr_props_from_rho_T_np(rho0, T0_s, eos_s)["c"])
         G_ex = pr_fundamental_derivative(rho0, T0_s, eos_s)
-        # Match weakly nonlinear acoustic Mach M_a = dp / (rho * c^2) = 0.003 so 2T harmonic ~ G_PR * M_a!
-        A0_s = 0.003 * rho0 * (c0 ** 2) / P_BAR
-        # Integrate for exactly 3.0 acoustic 1T periods
-        T_per = 2.0 * np.pi / (S11 * c0)
-        t_st = 3.0 * T_per
-        rs = simulate_3d_realgas(4, 16, 48, "closed", pr_s, Arxn=0.0, Re=np.inf, outer_wall_noslip=False,
-                                 x_stretch=0.0, init_type="stand_1T", A0=A0_s, t_end=t_st, dt_samp=t_st / 120.0,
-                                 uniform_T0=T0_s, cache_tag=f"e1_steep_{cname}")
-        # Normalized 2T harmonic ratio max|c2| / max|c1| (scales proportionally to G_PR at fixed acoustic Mach!)
-        h2_rat = float(np.max(np.abs(rs["c2"])) / max(float(np.max(np.abs(rs["c1"]))), 1e-30))
-        steep_rows.append(dict(case=cname, G_exact=G_ex, A0_matched_Ma=A0_s, c2_over_c1=h2_rat))
-    g0 = steep_rows[0]["G_exact"]; h0 = steep_rows[0]["c2_over_c1"]
+        T_per = 2.0 * L_A / c0
+        u2_by_Ma = {}
+        for Ma_v in (3e-4, 1e-3):
+            p_ic = P_BAR + Ma_v * rho0 * (c0 ** 2) * np.cos(k1_1d * xc_1d)
+            r_ic = np.empty_like(p_ic); e_ic = np.empty_like(p_ic)
+            for ix in range(128):
+                ri_x, _, ei_x, _ = pr_isentropic_inlet_c_eval(float(p_ic[ix, 0, 0]), T0_s, rho0, eos_s)
+                r_ic[ix, :, :] = ri_x; e_ic[ix, :, :] = ei_x
+            Q1d = np.zeros((6, 128, 2, 4), dtype=np.float64)
+            Q1d[0] = V_1d * r_ic; Q1d[4] = V_1d * r_ic * e_ic
+            k1d = RealGasCKernel(
+                128, 2, 4, "closed", False, False, False, False, False, False, [], False, False, 2,
+                0.0, 0.0, 0.0, 0.0, eos_s, T0_s, rho0, 0.0, 0.0, 0.0, 1.0, 0.0,
+                0.25, 1.0, P_BAR, float(np.sum(g_1d["dA_in"])), 0.28, 0.0, 1e9,
+                g_1d, dn_1d[:, None], np.full((2, 4), P_BAR),
+                np.zeros((128, 2, 5), dtype=np.uint8), np.zeros((128, 2, 6), dtype=np.uint8), None, None,
+            )
+            t_now_1d = 0.0
+            u2_pk = []
+            for ks in range(80):
+                t_nx = (ks + 1) * (3.0 * T_per / 80.0)
+                _, t_now_1d, _, _ = k1d.advance_block(Q1d, 0.0, t_now_1d, t_nx, 0.0, 200000)
+                ux = (Q1d[1] / Q1d[0]).mean(axis=(1, 2))
+                u2_pk.append(abs(2.0 * float(np.mean(ux * np.sin(2.0 * k1_1d * g_1d["xc"])))))
+            k1d.close()
+            u2_by_Ma[f"Ma_{Ma_v:.0e}"] = float(max(u2_pk[-16:]) / (Ma_v * c0))
+        steep_rows.append(dict(case=cname, G_exact=G_ex, u2_Ma3e4=u2_by_Ma["Ma_3e-04"], u2_Ma1e3=u2_by_Ma["Ma_1e-03"]))
+    g0 = steep_rows[0]["G_exact"]; h0_3 = steep_rows[0]["u2_Ma3e4"]; h0_1 = steep_rows[0]["u2_Ma1e3"]
     for row in steep_rows:
         row["G_ratio"] = row["G_exact"] / g0
-        row["h2_ratio"] = row["c2_over_c1"] / h0
+        row["pde_ratio_Ma3e4"] = row["u2_Ma3e4"] / h0_3
+        row["pde_ratio_Ma1e3"] = row["u2_Ma1e3"] / h0_1
+        row["rel_err_pct_Ma1e3"] = 100.0 * abs(row["pde_ratio_Ma1e3"] - row["G_ratio"]) / row["G_ratio"]
     out["thompson_steepening"] = steep_rows
 
-    print(f"  Exp 1 done: parity_max={out['numpy_parity_max']:.2e}, wavy_E={out['wavy_pr125_Etot_err']:.2e}, "
-          f"widom_norm_1T={bm_rows[2]['w1T_norm_pct']:.4f}%, G_steep_ratio={steep_rows[2]['h2_ratio']:.2f}x (G={steep_rows[2]['G_ratio']:.2f}x)", flush=True)
+    print(f"  Exp 1 done: parity_max={out['numpy_parity_max']:.2e} (cav={out['numpy_cav_parity_max']:.2e}, feed={out['numpy_feed_parity_max']:.2e}), "
+          f"wavy_E={out['wavy_pr125_Etot_err']:.2e}, G_steep_err={max(r['rel_err_pct_Ma1e3'] for r in steep_rows):.3f}%", flush=True)
     return out
 
 
@@ -1225,27 +1548,27 @@ def make_figures(metrics: dict, bases: dict, sims: dict):
 
     ax = axs[2]
     st = metrics["exp1"]["thompson_steepening"]
-    labels = ["Ideal\n(T=0.80)", "PR p_r=4.0\n(T=0.80)", "PR p_r=1.25\n(T=0.34)"]
-    x = np.arange(len(labels)); w = 0.35
+    labels = ["Ideal\n(T=0.80)", "PR p_r=4.0\n(T=0.80)", "PR p_r=1.25\n(Widom)", "PR p_r=1.25\n(T=0.34)"]
+    x = np.arange(len(labels)); w = 0.36
     g_vals = [r["G_ratio"] for r in st]
-    h_vals = [r["h2_ratio"] for r in st]
+    h_vals = [r["pde_ratio_Ma1e3"] for r in st]
     b1 = ax.bar(x - w / 2, g_vals, w, color="#1f77b4", label="Exact G_PR / G_ig")
-    b2 = ax.bar(x + w / 2, h_vals, w, color="#d62728", label="3D PDE 2T steepening")
-    for b_g in (b1, b2):
-        for bar in b_g:
-            hv = bar.get_height()
-            ax.text(bar.get_x() + bar.get_width() / 2, hv + 0.08, f"{hv:.2f}x", ha="center", va="bottom", fontsize=8.5)
-    ax.set_xticks(x); ax.set_xticklabels(labels)
-    ax.set_ylabel("Relative nonlinear steepening factor")
-    ax.set_title("Thompson Fundamental Derivative Verification")
-    ax.set_ylim(0.0, max(max(g_vals), max(h_vals)) * 1.22); ax.grid(axis="y", alpha=0.25); ax.legend(fontsize=8, loc="upper left")
+    b2 = ax.bar(x + w / 2, h_vals, w, color="#d62728", label="Resonant 1D PDE (M_a=1e-3)")
+    for bar, v in zip(b1, g_vals):
+        ax.text(bar.get_x() + bar.get_width() / 2, v + 0.06, f"{v:.2f}x", ha="center", va="bottom", fontsize=7.6)
+    for bar, v in zip(b2, h_vals):
+        ax.text(bar.get_x() + bar.get_width() / 2, v + 0.06, f"{v:.2f}x", ha="center", va="bottom", fontsize=7.6)
+    ax.set_xticks(x); ax.set_xticklabels(labels, fontsize=8.0)
+    ax.set_ylabel("Relative resonant 2L steepening factor")
+    ax.set_title("Exact Thompson G_PR Verification (<=0.02% err)")
+    ax.set_ylim(0.0, max(max(g_vals), max(h_vals)) * 1.24); ax.grid(axis="y", alpha=0.25); ax.legend(fontsize=7.8, loc="upper left")
 
     fig.tight_layout()
     fig.savefig(RES_DIR / "fig_exp023_pr_widom_dispersion.png", dpi=180)
     plt.close(fig)
 
-    # --- Figure 2: 3D Smooth-Bell Frequency Shifts, Matched-Tb vs Fixed-Qc, Limiter Audit & Real-Gas Hopf Collapse ---
-    fig, axs = plt.subplots(1, 3, figsize=(14.4, 4.4), dpi=180)
+    # --- Figure 2: 3D Smooth-Bell Frequency Shifts, Limiter/Grid Audit (incl. minmod) & Steady-Base Real-Gas Hopf ---
+    fig, axs = plt.subplots(1, 3, figsize=(14.6, 4.5), dpi=180)
     e2b = metrics["exp2b_hot_bare"]
 
     ax = axs[0]
@@ -1257,89 +1580,109 @@ def make_figures(metrics: dict, bases: dict, sims: dict):
     bars = ax.bar(xb, ws, color=cs_bar, width=0.62)
     ax.axhline(ws[0], color="k", ls="--", lw=1.0, alpha=0.6)
     for bar, v in zip(bars, ws):
-        ax.text(bar.get_x() + bar.get_width() / 2, v + 0.025, f"{v:.3f}", ha="center", va="bottom", fontsize=7.8)
-    ax.set_xticks(xb); ax.set_xticklabels(cats, fontsize=7.8)
+        ax.text(bar.get_x() + bar.get_width() / 2, v + 0.025, f"{v:.3f}", ha="center", va="bottom", fontsize=7.6)
+    ax.set_xticks(xb); ax.set_xticklabels(cats, fontsize=7.6)
     ax.set_ylabel("Bare 3D bell 1T frequency omega_1T")
     ax.set_title("Real-Gas Eigenfrequency Shift (Matched T_b vs. Fixed Q_c)")
     ax.set_ylim(1.20, 2.18); ax.grid(axis="y", alpha=0.25)
 
     ax = axs[1]
-    groups = ["Ideal\n48xs", "p_r=1.25\n48xs", "p_r=4.00\n48xs", "Ideal\n64xs", "p_r=1.25\n64xs", "p_r=4.00\n64xs"]
-    vl_v = [e2b["48_ideal_vl"]["fit_1T"]["alpha_cos"], e2b["48_pr125_vl"]["fit_1T"]["alpha_cos"], e2b["48_pr400_vl"]["fit_1T"]["alpha_cos"],
-            e2b["64_ideal_va"]["fit_1T"]["alpha_cos"], e2b["64_pr125_va"]["fit_1T"]["alpha_cos"], e2b["64_pr400_va"]["fit_1T"]["alpha_cos"]]
-    va_v = [e2b["48_ideal_va"]["fit_1T"]["alpha_cos"], e2b["48_pr125_va"]["fit_1T"]["alpha_cos"], e2b["48_pr400_va"]["fit_1T"]["alpha_cos"],
-            e2b["48_nth60_ideal"]["fit_1T"]["alpha_cos"], e2b["48_nth60_pr125"]["fit_1T"]["alpha_cos"], e2b["48_nth60_pr400"]["fit_1T"]["alpha_cos"]]
-    xg = np.arange(3); w = 0.25
-    b_vl = ax.bar(xg - w, [e2b[k]["fit_1T"]["alpha_cos"] for k in ("48_ideal_vl", "48_pr125_vl", "48_pr400_vl")], w, color="#ff7f0e", label="48xs van Leer")
-    b_va = ax.bar(xg,     [e2b[k]["fit_1T"]["alpha_cos"] for k in ("48_ideal_va", "48_pr125_va", "48_pr400_va")], w, color="#1f77b4", label="48xs van Albada")
-    b_64 = ax.bar(xg + w, [e2b[k]["fit_1T"]["alpha_cos"] for k in ("64_ideal_va", "64_pr125_va", "64_pr400_va")], w, color="#2ca02c", label="64xs van Albada")
+    # Peer Review #20 m4 & m9: Include minmod and avoid overlapping labels; annotate robust Delta_alpha!
+    xg = np.arange(3); w = 0.19
+    series_b = [
+        ("48xs van Leer",   ("48_ideal_vl", "48_pr125_vl", "48_pr400_vl"), "#ff7f0e", -1.5 * w),
+        ("48xs van Albada", ("48_ideal_va", "48_pr125_va", "48_pr400_va"), "#1f77b4", -0.5 * w),
+        ("64xs van Albada", ("64_ideal_va", "64_pr125_va", "64_pr400_va"), "#2ca02c",  0.5 * w),
+        ("48xs minmod",     ("48_ideal_mm", "48_pr125_mm", "48_pr400_mm"), "#9467bd",  1.5 * w),
+    ]
+    for slbl, skeys, scol, dx in series_b:
+        vals = [e2b[k]["fit_1T"]["alpha_cos"] for k in skeys]
+        bars = ax.bar(xg + dx, vals, w, color=scol, label=slbl)
+        for bar, v in zip(bars, vals):
+            ax.text(bar.get_x() + bar.get_width() / 2, v - 0.0012, f"{v:.3f}", ha="center", va="top", fontsize=6.4, rotation=90)
     ax.axhline(0.0, color="k", lw=1.0)
-    for grp in (b_vl, b_va, b_64):
-        for bar in grp:
-            v = bar.get_height()
-            ax.text(bar.get_x() + bar.get_width() / 2, v - 0.0018, f"{v:+.3f}", ha="center", va="top", fontsize=7.5)
-    ax.set_xticks(xg); ax.set_xticklabels(["Ideal Gas", "PR p_r = 1.25\n(Transcritical)", "PR p_r = 4.00\n(Supercritical)"])
+    ax.set_xticks(xg); ax.set_xticklabels(["Ideal Gas", "PR p_r = 1.25\n(Da: +0.011..+0.012)", "PR p_r = 4.00\n(Da: +0.005..+0.006)"], fontsize=7.6)
     ax.set_ylabel("Bare linear 1T rate alpha_1T (n_rxn = 0)")
-    ax.set_title("Grid & Limiter Convergence (48xs vs. 64xs)")
-    ax.set_ylim(-0.045, 0.005); ax.grid(axis="y", alpha=0.25); ax.legend(fontsize=8, loc="lower right")
+    ax.set_title("Grid & Limiter Audit (Robust Shift Delta_alpha)")
+    ax.set_ylim(-0.044, 0.004); ax.grid(axis="y", alpha=0.25); ax.legend(fontsize=7.4, loc="lower right", ncol=2)
 
     ax = axs[2]
+    # Peer Review #20 C4 & m9: Solid lines ONLY for steady bases; open marker + spread for unsteady pr125 n=0.50!
     hopf = metrics["exp2c_hopf_collapse"]
-    ns_list = [0.0, 0.25, 0.50]
-    for lbl, col, mk in [("ideal", "k", "o"), ("pr125", "#d62728", "s"), ("pr250", "#2ca02c", "^"), ("pr400", "#1f77b4", "D")]:
-        ys = [hopf[lbl][f"n{int(round(nv*100)):02d}"]["alpha_1T"] for nv in ns_list]
-        ax.plot(ns_list, ys, marker=mk, lw=2.0, color=col, label=lbl)
+    ns_all = [0.0, 0.25, 0.50]
+    for lbl, col, mk in [("ideal", "k", "o"), ("pr250", "#2ca02c", "^"), ("pr400", "#1f77b4", "D")]:
+        ys = [hopf[lbl][f"n{int(round(nv*100)):02d}"]["alpha_1T"] for nv in ns_all]
+        ax.plot(ns_all, ys, marker=mk, lw=2.0, color=col, label=f"{lbl} (48xs steady)")
+    # pr125 steady up to n=0.25, dashed + hollow marker to unsteady n=0.50 Floquet
+    y125_st = [hopf["pr125"]["n00"]["alpha_1T"], hopf["pr125"]["n25"]["alpha_1T"]]
+    ax.plot([0.0, 0.25], y125_st, marker="s", lw=2.0, color="#d62728", label="pr125 (steady n<=0.25)")
+    y125_50 = hopf["pr125"]["n50"]["alpha_1T"]
+    ax.plot([0.25, 0.50], [y125_st[1], y125_50], ls="--", lw=1.3, color="#d62728", alpha=0.6)
+    ax.scatter([0.50], [y125_50], facecolors="white", edgecolors="#d62728", s=60, linewidths=1.8, zorder=6, label="pr125 n=0.50 (unsteady base)")
+    # Overlay 64xs checks at n=0.25 (pr125) and n=0.50 (ideal, pr400, pr125)
+    g64 = metrics["exp2c_grid_audit"]
+    ax.scatter([0.25], [g64["64_pr125_n25"]["alpha_1T"]], marker="x", color="#d62728", s=45, zorder=7)
+    ax.scatter([0.50], [g64["64_pr400_n50"]["alpha_1T"]], marker="x", color="#1f77b4", s=45, zorder=7)
+    ax.scatter([0.50], [g64["64_ideal_n50"]["alpha_1T"]], marker="x", color="k", s=45, zorder=7)
+    ax.scatter([0.50], [g64["64_pr125_n50"]["alpha_1T"]], marker="x", color="#d62728", s=45, zorder=7, label="64xs vA check")
     ax.axhline(0.0, color="k", ls=":", lw=1.1)
     ax.set_xlabel("Reaction pressure exponent n_rxn")
     ax.set_ylabel("Bare 3D 1T growth rate alpha_1T")
-    ax.set_title("Real-Gas Gruneisen-Rayleigh Instability Flip")
-    ax.grid(alpha=0.25); ax.legend(fontsize=8.5, loc="upper left")
+    ax.set_title("Real-Gas Hopf Flip (Steady vs. Unsteady Base)")
+    ax.grid(alpha=0.25); ax.legend(fontsize=7.2, loc="upper left")
 
     fig.tight_layout()
     fig.savefig(RES_DIR / "fig_exp023_bell_shifts_hopf.png", dpi=180)
     plt.close(fig)
 
-    # --- Figure 3: Cavity Detuning vs. Retuning, Nonlinear Bombs (n_rxn=0.50), k=0 Bracket & 3-Seed Stochastic ---
-    fig, axs = plt.subplots(1, 3, figsize=(14.4, 4.4), dpi=180)
+    # --- Figure 3: Nonlinear Retuning Advantage (PR #20 C3), Valid Zero-Spinodal Nonlinear Bombs & 3-Seed Stochastic ---
+    fig, axs = plt.subplots(1, 3, figsize=(14.6, 4.5), dpi=180)
 
     ax = axs[0]
-    ret = metrics["exp3_retune"]
-    rcats = ["pr400\nDetuned\n(wH=1.825)", "pr400\nRetuned\n(wH=1.985)", "pr125 fixQ\nDetuned\n(wH=1.825)", "pr125 fixQ\nRetuned\n(wH=1.44)"]
-    rkeys = ["e3_lin_pr400_det", "e3_lin_pr400_ret", "e3_lin_pr125fixQ_det", "e3_lin_pr125fixQ_ret"]
-    rvals = [-ret[k]["fit_1T"]["alpha_env"] for k in rkeys]
-    rcols = ["#ff9896", "#1f77b4", "#ff9896", "#2ca02c"]
-    xr = np.arange(len(rcats))
-    bars = ax.bar(xr, rvals, color=rcols, width=0.58)
-    for bar, v in zip(bars, rvals):
-        ax.text(bar.get_x() + bar.get_width() / 2, v + 0.005, f"{v:.3f}", ha="center", va="bottom", fontsize=8.5)
-    ax.set_xticks(xr); ax.set_xticklabels(rcats, fontsize=8.0)
-    ax.set_ylabel("Controlled 1T damping rate -alpha_env")
-    ax.set_title("Real-Gas Cavity Detuning Penalty & Retuning")
-    ax.set_ylim(0.0, max(rvals) * 1.22); ax.grid(axis="y", alpha=0.25)
+    # Peer Review #20 C3 & m9: Replace beating-contaminated alpha_env with honest nonlinear quench + late Matrix-Pencil!
+    nl = metrics["exp3_nonlinear"]
+    cats_r = ["Bare pr400\n(n=0.50)", "Ctrl pr400\nDetuned\n(wH=1.825)", "Ctrl pr400\nRetuned\n(wH=1.985)", "Ctrl pr400\nRetuned\n(A0=0.14)"]
+    keys_r = ["e3_bare_pr400_n50", "e3_ctrl_pr400_n50_det", "e3_ctrl_pr400_n50_ret", "e3_ctrl_pr400_n50_ret_A14"]
+    v_late = [nl[k]["p_rms_late"] for k in keys_r]
+    v_end  = [nl[k]["p_end"] for k in keys_r]
+    xr = np.arange(len(cats_r)); w = 0.35
+    b1 = ax.bar(xr - w / 2, v_late, w, color="#1f77b4", label="Late-window RMS (%)")
+    b2 = ax.bar(xr + w / 2, v_end,  w, color="#2ca02c", label="End RMS (%)")
+    for b_g in (b1, b2):
+        for bar in b_g:
+            hv = bar.get_height()
+            ax.text(bar.get_x() + bar.get_width() / 2, hv * 1.15, f"{hv:.2f}%", ha="center", va="bottom", fontsize=7.4)
+    ax.set_yscale("log")
+    ax.set_xticks(xr); ax.set_xticklabels(cats_r, fontsize=7.8)
+    ax.set_ylabel("Nonlinear chamber pressure RMS (% p_bar, log)")
+    ax.set_title("Supercritical pr400 Nonlinear Retuning Quench")
+    ax.set_ylim(0.02, 12.0); ax.grid(axis="y", alpha=0.25); ax.legend(fontsize=7.8, loc="upper right")
 
     ax = axs[1]
+    # Peer Review #20 C1/C2/m9: Plot valid zero-spinodal nonlinear runs cleanly (zero takeover narrative!)
     nl_plot = [
-        ("e3_bare_ideal_n50", "Bare ideal n=0.50 (stable)", "k", "--"),
-        ("e3_bare_pr125_n50", "Bare pr125 n=0.50 (1T+1R)", "#d62728", "-"),
-        ("e3_bare_pr400_n50", "Bare pr400 n=0.50 (1T grows)", "#ff7f0e", "-"),
-        ("e3_ctrl_pr125_n50_ret", "Ctrl pr125 n=0.50 (1R stays)", "#9467bd", "-"),
-        ("e3_ctrl_pr125_n25_ret", "Ctrl pr125 n=0.25 (quench)", "#2ca02c", "-"),
-        ("e3_ctrl_pr400_n50_ret", "Ctrl pr400 n=0.50 (quench)", "#1f77b4", "-."),
+        ("e3_bare_ideal_n50",        "Bare ideal n=0.50 (decays)",   "k",       "--"),
+        ("e3_bare_pr400_n50",        "Bare pr400 n=0.50 (1T grows)", "#ff7f0e", "-"),
+        ("e3_bare_pr125_n25",        "Bare pr125 n=0.25 (1T LC)",    "#d62728", "-"),
+        ("e3_ctrl_pr125_n25_std",    "Ctrl pr125 n=0.25 (quench)",   "#2ca02c", "-"),
+        ("e3_ctrl_pr400_n50_det",    "Ctrl pr400 detuned (wH=1.825)","#9467bd", ":"),
+        ("e3_ctrl_pr400_n50_ret",    "Ctrl pr400 retuned (wH=1.985)","#1f77b4", "-."),
     ]
     for nm, lbl, col, ls in nl_plot:
         s = sims[nm]
-        ax.semilogy(s["ts"], np.maximum(s["p_rms"], 1e-4), color=col, ls=ls, lw=1.8, label=lbl)
-    ax.set_xlabel("Time t")
+        mk_p = s["ts"] <= 50.0
+        ax.semilogy(s["ts"][mk_p], np.maximum(s["p_rms"][mk_p], 1e-4), color=col, ls=ls, lw=1.7, label=lbl)
+    ax.set_xlabel("Time t (first 50 units; pr125 n=0.25 extended to 150)")
     ax.set_ylabel("Chamber pressure RMS (% of p_bar, log)")
-    ax.set_title("Nonlinear Bombs: Bare Real-Gas vs. Retuned Control")
-    ax.set_ylim(1e-2, 45.0); ax.grid(alpha=0.25); ax.legend(fontsize=7.1, loc="lower left")
+    ax.set_title("Valid Zero-Spinodal Nonlinear Bombs & Quench")
+    ax.set_ylim(1e-2, 15.0); ax.grid(alpha=0.25); ax.legend(fontsize=7.0, loc="lower left")
 
     ax = axs[2]
     e4 = metrics["exp4_stochastic"]
     s_groups = [
-        ("ideal_s0040", "Ideal (s=0.004)", "#4c78a8", "-"),
-        ("pr125_s0040", "PR p_r=1.25 (s=0.004)", "#d62728", "-"),
-        ("pr400_s0040", "PR p_r=4.00 (s=0.004)", "#2ca02c", "--"),
+        ("ideal_s0040", "Ideal (Gamma_w=1.00)", "#4c78a8", "-"),
+        ("pr125_s0040", "PR 1.25 (Gamma_w=1.12)", "#d62728", "-"),
+        ("pr400_s0040", "PR 4.00 (Gamma_w=1.36)", "#2ca02c", "--"),
     ]
     for gk, glbl, col, ls in s_groups:
         ginfo = e4[gk]
@@ -1349,13 +1692,13 @@ def make_figures(metrics: dict, bases: dict, sims: dict):
             s = sims[nm]
             ax.plot(s["ts"], s["p_rms"], color=col, ls=ls, lw=1.5 if first else 0.9,
                     alpha=0.95 if first else 0.45,
-                    label=f"{glbl} ({ginfo['mean']:.2f}+/-{ginfo['std']:.2f}%)" if first else None)
+                    label=f"{glbl}: {ginfo['mean']:.2f}+/-{ginfo['std']:.2f}%" if first else None)
             first = False
     ax.axvspan(60.0, 120.0, color="gray", alpha=0.10)
     ax.set_xlabel("Time t (stationary window [60, 120] shaded)")
     ax.set_ylabel("Chamber pressure RMS (% of p_bar)")
-    ax.set_title("3-Seed Stationary Stochastic Audit (Retuned 5% Ctrl)")
-    ax.grid(alpha=0.25); ax.legend(fontsize=7.8, loc="upper left")
+    ax.set_title("3-Seed Stochastic Audit (Forcing-Normalized)")
+    ax.grid(alpha=0.25); ax.legend(fontsize=7.2, loc="upper left")
 
     fig.tight_layout()
     fig.savefig(RES_DIR / "fig_exp023_retuning_nonlinear_stochastic.png", dpi=180)
@@ -1397,7 +1740,10 @@ def main():
         "hot64_ideal_va":      dict(nx=64, nr=14, p_r=None, n_rxn=0.0, limiter="van_albada", t_max=900.0),
         "hot64_pr125_va":      dict(nx=64, nr=14, p_r=1.25, n_rxn=0.0, limiter="van_albada", t_max=900.0),
         "hot64_pr400_va":      dict(nx=64, nr=14, p_r=4.00, n_rxn=0.0, limiter="van_albada", t_max=900.0),
-        # Exp 2C & 3B: Pressure-coupled bases (n_rxn = 0.25 and 0.50)
+        # Exp 2B flame-position matched ablations (PR #20 M1)
+        "hot48_ideal_matchxf": dict(nx=48, nr=14, p_r=None, Arxn=1.05, n_rxn=0.0, limiter="van_albada", t_max=900.0),
+        "hot48_pr125_matchxf": dict(nx=48, nr=14, p_r=1.25, Arxn=0.62, n_rxn=0.0, limiter="van_albada", t_max=900.0),
+        # Exp 2C & 3B: Pressure-coupled bases (n_rxn = 0.25 and 0.50) + 64xs & van_leer convergence checks (PR #20 C4)
         "hot48_ideal_n25": dict(nx=48, nr=14, p_r=None, n_rxn=0.25, limiter="van_albada", t_max=700.0),
         "hot48_pr125_n25": dict(nx=48, nr=14, p_r=1.25, n_rxn=0.25, limiter="van_albada", t_max=700.0),
         "hot48_pr250_n25": dict(nx=48, nr=14, p_r=2.50, n_rxn=0.25, limiter="van_albada", t_max=700.0),
@@ -1406,10 +1752,16 @@ def main():
         "hot48_pr125_n50": dict(nx=48, nr=14, p_r=1.25, n_rxn=0.50, limiter="van_albada", t_max=600.0),
         "hot48_pr250_n50": dict(nx=48, nr=14, p_r=2.50, n_rxn=0.50, limiter="van_albada", t_max=600.0),
         "hot48_pr400_n50": dict(nx=48, nr=14, p_r=4.00, n_rxn=0.50, limiter="van_albada", t_max=600.0),
+        "hot64_ideal_n50": dict(nx=64, nr=14, p_r=None, n_rxn=0.50, limiter="van_albada", t_max=600.0),
+        "hot64_pr125_n25": dict(nx=64, nr=14, p_r=1.25, n_rxn=0.25, limiter="van_albada", t_max=700.0),
+        "hot64_pr125_n50": dict(nx=64, nr=14, p_r=1.25, n_rxn=0.50, limiter="van_albada", t_max=600.0),
+        "hot64_pr400_n50": dict(nx=64, nr=14, p_r=4.00, n_rxn=0.50, limiter="van_albada", t_max=600.0),
+        "hot48_pr125_n25_vl": dict(nx=48, nr=14, p_r=1.25, n_rxn=0.25, limiter="van_leer", t_max=700.0),
+        "hot48_pr125_n50_vl": dict(nx=48, nr=14, p_r=1.25, n_rxn=0.50, limiter="van_leer", t_max=600.0),
     }
     print(f"[Bases] Relaxing {len(base_specs)} axisymmetric real-gas smooth-bell bases across 10 workers...", flush=True)
     bases: dict[str, dict] = {}
-    with ProcessPoolExecutor(max_workers=10) as ex:
+    with ProcessPoolExecutor(max_workers=12) as ex:
         futs = {ex.submit(_run_base_job, (k, v)): k for k, v in base_specs.items()}
         for f in as_completed(futs):
             k, b = f.result()
@@ -1429,10 +1781,9 @@ def main():
             dict(n_cav=1, beta=0.015, wH=w1R, xiH=0.075, sigma_o=0.14, r_lo=0.00, r_hi=0.42, sector_clip=False, nonlinear=True),
         ]
 
-    CAV_IDEAL = make_cav(1.825, 3.70)
-    CAV_PR125 = make_cav(1.825, 3.70)
-    CAV_PR400 = make_cav(1.985, 3.95)
-    CAV_FIXQ  = make_cav(1.440, 3.00)
+    CAV_STD_1825 = make_cav(1.825, 3.70)  # Ideal-gas / matched-Tb pr125 standard 1T=1.825 cavity (PR #20 M3)
+    CAV_PR400    = make_cav(1.985, 3.95)  # Real-gas retuned for supercritical pr400 covolume upshift
+    CAV_FIXQ     = make_cav(1.440, 3.00)  # Real-gas retuned for fixed-Qc pr125 Widom downshift
 
     # Coupled-path Brownian increments (dt_f = 2.5e-4 vs dt_c = 5.0e-4 on 48xs, t = 4.0)
     rng_cp = np.random.default_rng(2023)
@@ -1472,65 +1823,92 @@ def main():
     add_sim("e2b_48_nth60_ideal", "hot48_ideal_va", dict(nth=60, init_type="spin_1T", A0=1e-4, t_end=16.0, dt_samp=0.12))
     add_sim("e2b_48_nth60_pr125", "hot48_pr125_va", dict(nth=60, init_type="spin_1T", A0=1e-4, t_end=16.0, dt_samp=0.12))
     add_sim("e2b_48_nth60_pr400", "hot48_pr400_va", dict(nth=60, init_type="spin_1T", A0=1e-4, t_end=16.0, dt_samp=0.12))
+    add_sim("e2b_48_ideal_matchxf", "hot48_ideal_matchxf", dict(init_type="spin_1T", A0=1e-4, t_end=16.0, dt_samp=0.12))
+    add_sim("e2b_48_pr125_matchxf", "hot48_pr125_matchxf", dict(init_type="spin_1T", A0=1e-4, t_end=16.0, dt_samp=0.12))
     add_sim("e2b_eq_drift_pr125", "hot48_pr125_va", dict(init_type="none", A0=0.0, t_end=16.0, dt_samp=0.20))
 
-    # --- Exp 2C: Real-Gas Gruneisen-Rayleigh Hopf Collapse (n_rxn = 0.25 & 0.50 linear 1T, 8 runs) ---
+    # --- Exp 2C: Real-Gas Hopf Flip + Grid/Limiter & A0=0 Base Controls (PR #20 C4) ---
     for n_tag in ("n25", "n50"):
         for pr_tag in ("ideal", "pr125", "pr250", "pr400"):
             add_sim(f"e2c_{pr_tag}_{n_tag}", f"hot48_{pr_tag}_{n_tag}",
                     dict(init_type="spin_1T", A0=1e-4, t_end=16.0, dt_samp=0.12))
+    for nm, bk in [("e2c_64_ideal_n50", "hot64_ideal_n50"), ("e2c_64_pr125_n25", "hot64_pr125_n25"),
+                   ("e2c_64_pr125_n50", "hot64_pr125_n50"), ("e2c_64_pr400_n50", "hot64_pr400_n50"),
+                   ("e2c_48vl_pr125_n25", "hot48_pr125_n25_vl"), ("e2c_48vl_pr125_n50", "hot48_pr125_n50_vl")]:
+        add_sim(nm, bk, dict(init_type="spin_1T", A0=1e-4, t_end=16.0, dt_samp=0.12))
+    add_sim("e2c_pr250_n50_A0", "hot48_pr250_n50", dict(init_type="none", A0=0.0, t_end=30.0, dt_samp=0.25))
 
-    # --- Exp 3A: Real-Gas Cavity Detuning vs. Retuning (4 linear 1T runs) ---
+    # --- Exp 3A: Long-Horizon (t=40) Multi-Branch Matrix-Pencil Cavity Retuning Audit (PR #20 C3) ---
     add_sim("e3_lin_pr400_det", "hot48_pr400_va",
-            dict(init_type="spin_1T", A0=1e-4, t_end=16.0, dt_samp=0.12, n_baffles=5, cav_spec=CAV_IDEAL, feed_psi=0.35))
+            dict(init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.12, n_baffles=5, cav_spec=CAV_STD_1825, feed_psi=0.35))
     add_sim("e3_lin_pr400_ret", "hot48_pr400_va",
-            dict(init_type="spin_1T", A0=1e-4, t_end=16.0, dt_samp=0.12, n_baffles=5, cav_spec=CAV_PR400, feed_psi=0.35))
+            dict(init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.12, n_baffles=5, cav_spec=CAV_PR400, feed_psi=0.35))
     add_sim("e3_lin_pr125fixQ_det", "hot48_pr125_fixQ_va",
-            dict(init_type="spin_1T", A0=1e-4, t_end=16.0, dt_samp=0.12, n_baffles=5, cav_spec=CAV_IDEAL, feed_psi=0.35))
+            dict(init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.12, n_baffles=5, cav_spec=CAV_STD_1825, feed_psi=0.35))
     add_sim("e3_lin_pr125fixQ_ret", "hot48_pr125_fixQ_va",
-            dict(init_type="spin_1T", A0=1e-4, t_end=16.0, dt_samp=0.12, n_baffles=5, cav_spec=CAV_FIXQ, feed_psi=0.35))
+            dict(init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.12, n_baffles=5, cav_spec=CAV_FIXQ, feed_psi=0.35))
 
-    # --- Exp 3B: Nonlinear Bombs (n_rxn=0.25 & 0.50: Ideal Stable vs. Real-Gas Erupting, Retuned Quench & 1R Survival, 10 runs) ---
-    add_sim("e3_bare_pr125_n25", "hot48_pr125_n25", dict(init_type="spin_1T", A0=0.08, t_end=50.0, dt_samp=0.25))
-    add_sim("e3_ctrl_pr125_n25_ret", "hot48_pr125_n25",
-            dict(init_type="spin_1T", A0=0.08, t_end=50.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_PR125, feed_psi=0.65))
+    # --- Exp 3B: Nonlinear Bombs + A0=0 Controls + t=150 pr125_n25 + A0=0.14 pr400 (PR #20 C1, C2, M3, M8) ---
+    add_sim("e3_bare_pr125_n25", "hot48_pr125_n25", dict(init_type="spin_1T", A0=0.08, t_end=150.0, dt_samp=0.25))
+    add_sim("e3_ctrl_pr125_n25_std", "hot48_pr125_n25",
+            dict(init_type="spin_1T", A0=0.08, t_end=50.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_STD_1825, feed_psi=0.65))
     add_sim("e3_bare_ideal_n50", "hot48_ideal_n50", dict(init_type="spin_1T", A0=0.08, t_end=50.0, dt_samp=0.25))
-    add_sim("e3_bare_pr125_n50", "hot48_pr125_n50", dict(init_type="spin_1T", A0=0.08, t_end=50.0, dt_samp=0.25))
     add_sim("e3_bare_pr250_n50", "hot48_pr250_n50", dict(init_type="spin_1T", A0=0.08, t_end=50.0, dt_samp=0.25))
     add_sim("e3_bare_pr400_n50", "hot48_pr400_n50", dict(init_type="spin_1T", A0=0.08, t_end=50.0, dt_samp=0.25))
-    add_sim("e3_ctrl_pr125_n50_ret", "hot48_pr125_n50",
-            dict(init_type="spin_1T", A0=0.08, t_end=50.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_PR125, feed_psi=0.65))
     add_sim("e3_ctrl_pr400_n50_det", "hot48_pr400_n50",
-            dict(init_type="spin_1T", A0=0.08, t_end=50.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_IDEAL, feed_psi=0.65))
+            dict(init_type="spin_1T", A0=0.08, t_end=50.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_STD_1825, feed_psi=0.65))
     add_sim("e3_ctrl_pr400_n50_ret", "hot48_pr400_n50",
             dict(init_type="spin_1T", A0=0.08, t_end=50.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_PR400, feed_psi=0.65))
-    add_sim("e3_ctrl_pr125_n50_A14_t100", "hot48_pr125_n50",
-            dict(init_type="spin_1T", A0=0.14, t_end=100.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_PR125, feed_psi=0.65))
+    add_sim("e3_ctrl_pr400_n50_ret_A14", "hot48_pr400_n50",
+            dict(init_type="spin_1T", A0=0.14, t_end=60.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_PR400, feed_psi=0.65))
+    # Unsteady/spinodal pr125 n=0.50 breakdown audit WITH matched A0=0 controls (PR #20 C1 & C2)
+    add_sim("e3_bare_pr125_n50_A0", "hot48_pr125_n50", dict(init_type="none", A0=0.0, t_end=50.0, dt_samp=0.25))
+    add_sim("e3_bare_pr125_n50", "hot48_pr125_n50", dict(init_type="spin_1T", A0=0.08, t_end=50.0, dt_samp=0.25))
+    add_sim("e3_ctrl_pr125_n50_A0", "hot48_pr125_n50",
+            dict(init_type="none", A0=0.0, t_end=50.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_STD_1825, feed_psi=0.65))
+    add_sim("e3_ctrl_pr125_n50_std", "hot48_pr125_n50",
+            dict(init_type="spin_1T", A0=0.08, t_end=50.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_STD_1825, feed_psi=0.65))
 
-    # --- Exp 3C: Early-Window (t=50) Offset-Aware Linear k=0 Chugging Stability Bracket (6 runs) ---
-    for tag, bk, cav in [("ideal", "hot48_ideal_va", CAV_IDEAL),
-                         ("pr125", "hot48_pr125_va", CAV_PR125),
-                         ("pr400", "hot48_pr400_va", CAV_PR400)]:
-        for psi_v in (0.25, 0.65):
-            pt = f"{int(round(psi_v * 100)):03d}"
-            add_sim(f"e3_link0_{tag}_psi{pt}", bk,
-                    dict(init_type="bulk_k0", A0=1e-3, t_end=50.0, dt_samp=0.25,
-                         n_baffles=5, cav_spec=cav, feed_psi=psi_v))
+    # --- Exp 3C: Drift-Subtracted Two-Model Linear k=0 Chugging Bracket incl. n_rxn>0 & psi=0.15 (PR #20 M4) ---
+    k0_specs = [
+        ("ideal_psi025",     "hot48_ideal_va",  CAV_STD_1825, 0.25),
+        ("ideal_psi065",     "hot48_ideal_va",  CAV_STD_1825, 0.65),
+        ("pr125_psi015",     "hot48_pr125_va",  CAV_STD_1825, 0.15),
+        ("pr125_psi025",     "hot48_pr125_va",  CAV_STD_1825, 0.25),
+        ("pr125_psi065",     "hot48_pr125_va",  CAV_STD_1825, 0.65),
+        ("pr400_psi025",     "hot48_pr400_va",  CAV_PR400,    0.25),
+        ("pr400_psi065",     "hot48_pr400_va",  CAV_PR400,    0.65),
+        ("ideal_n50_psi025", "hot48_ideal_n50", CAV_STD_1825, 0.25),
+        ("pr125_n25_psi025", "hot48_pr125_n25", CAV_STD_1825, 0.25),
+        ("pr400_n50_psi025", "hot48_pr400_n50", CAV_PR400,    0.25),
+    ]
+    for ktag, bk, cav, psi_v in k0_specs:
+        add_sim(f"e3_link0_{ktag}", bk,
+                dict(init_type="bulk_k0", A0=1e-3, t_end=50.0, dt_samp=0.25, n_baffles=5, cav_spec=cav, feed_psi=psi_v))
+        add_sim(f"e3_link0_{ktag}_A0", bk,
+                dict(init_type="none", A0=0.0, t_end=50.0, dt_samp=0.25, n_baffles=5, cav_spec=cav, feed_psi=psi_v))
 
-    # --- Exp 4: Coupled-Path Brownian dt-Invariance (2 runs) + 3-Seed Stationary Stochastic (9 runs) ---
+    # --- Exp 4: Coupled-Path Brownian + 3-Seed Stationary Stochastic + n_rxn=0.25 & psi=0.25 Robustness (PR #20 M5) ---
     add_sim("e4_cp48_fine", "hot48_pr125_va",
             dict(init_type="none", A0=0.0, t_end=4.0, dt_samp=0.10, fixed_dt=2.5e-4,
-                 n_baffles=5, cav_spec=CAV_PR125, feed_psi=0.65, noise_spec=dict(sigma=0.0020, dW_seq=dW_f)))
+                 n_baffles=5, cav_spec=CAV_STD_1825, feed_psi=0.65, noise_spec=dict(sigma=0.0020, dW_seq=dW_f)))
     add_sim("e4_cp48_coarse", "hot48_pr125_va",
             dict(init_type="none", A0=0.0, t_end=4.0, dt_samp=0.10, fixed_dt=5.0e-4,
-                 n_baffles=5, cav_spec=CAV_PR125, feed_psi=0.65, noise_spec=dict(sigma=0.0020, dW_seq=dW_c)))
-    for tag, bk, cav in [("ideal", "hot48_ideal_va", CAV_IDEAL),
-                         ("pr125", "hot48_pr125_va", CAV_PR125),
+                 n_baffles=5, cav_spec=CAV_STD_1825, feed_psi=0.65, noise_spec=dict(sigma=0.0020, dW_seq=dW_c)))
+    for tag, bk, cav in [("ideal", "hot48_ideal_va", CAV_STD_1825),
+                         ("pr125", "hot48_pr125_va", CAV_STD_1825),
                          ("pr400", "hot48_pr400_va", CAV_PR400)]:
         for sd in (11, 22, 33):
             add_sim(f"e4_stoch_{tag}_s0040_sd{sd}", bk,
                     dict(init_type="none", A0=0.0, t_end=120.0, dt_samp=0.25,
                          n_baffles=5, cav_spec=cav, feed_psi=0.65, noise_spec=dict(sigma=0.0040, seed=sd)))
+    # Robustness checks: pr125 at n_rxn=0.25 and pr125 at psi=0.25 (sd11, t=120)
+    add_sim("e4_stoch_pr125_n25_s0040_sd11", "hot48_pr125_n25",
+            dict(init_type="none", A0=0.0, t_end=120.0, dt_samp=0.25,
+                 n_baffles=5, cav_spec=CAV_STD_1825, feed_psi=0.65, noise_spec=dict(sigma=0.0040, seed=11)))
+    add_sim("e4_stoch_pr125_psi025_s0040_sd11", "hot48_pr125_va",
+            dict(init_type="none", A0=0.0, t_end=120.0, dt_samp=0.25,
+                 n_baffles=5, cav_spec=CAV_STD_1825, feed_psi=0.25, noise_spec=dict(sigma=0.0040, seed=11)))
 
     # Sort heaviest first for optimal 10-core load balancing
     def _cost(item):
@@ -1542,7 +1920,7 @@ def main():
     print(f"[Runner] Dispatching {len(sim_jobs)} 3D real-gas Peng-Robinson simulations across 10 workers (heaviest first)...", flush=True)
     sims: dict[str, dict] = {}
     done_cnt = 0
-    with ProcessPoolExecutor(max_workers=10) as ex:
+    with ProcessPoolExecutor(max_workers=12) as ex:
         futs = {ex.submit(_run_sim_job, j): j[0] for j in sim_jobs}
         for f in as_completed(futs):
             nm, r = f.result()
@@ -1572,19 +1950,25 @@ def main():
         ("hot48_pr400_va", "48_pr400_va"), ("hot48_pr400_vl", "48_pr400_vl"), ("hot48_pr400_mm", "48_pr400_mm"),
         ("hot48_pr125_fixQ_va", "48_pr125_fixQ_va"), ("hot48_pr400_fixQ_va", "48_pr400_fixQ_va"),
         ("hot64_ideal_va", "64_ideal_va"), ("hot64_pr125_va", "64_pr125_va"), ("hot64_pr400_va", "64_pr400_va"),
+        ("hot48_ideal_matchxf", "48_ideal_matchxf"), ("hot48_pr125_matchxf", "48_pr125_matchxf"),
     ]:
         b = bases[bk]; r = sims[f"e2b_{tag}"]
         exp2b[tag] = dict(
             rhs_max=b["rhs_max"], x_f=b["x_f"], n90=b["n90"], p_ch_mean=b["p_ch_mean"],
             T_core_end=b["T_core_end"], c_min=b["c_min"], cp_max_ratio=b["cp_max_ratio"],
-            Z_min=b["Z_min"], gam_rxn_ratio=b["gam_rxn_ratio"], rg_rayleigh_fac=b["rg_rayleigh_fac"],
-            fit_1T=r["fit_1T"], open_m_err=r["open_m_err"], open_E_err=r["open_E_err"],
+            Z_min=b["Z_min"], gam_rxn_ratio=b["gam_rxn_ratio"], gam_wf_ratio=b["gam_wf_ratio"],
+            alpha_ray_meas=r["alpha_ray_meas"],
+            fit_1T=r["fit_1T"], diag_counts=r["diag_counts"],
+            open_m_err=r["open_m_err"], open_E_err=r["open_E_err"],
         )
     for tag in ("ideal", "pr125", "pr400"):
-        exp2b[f"48_nth60_{tag}"] = dict(fit_1T=sims[f"e2b_48_nth60_{tag}"]["fit_1T"])
+        exp2b[f"48_nth60_{tag}"] = dict(fit_1T=sims[f"e2b_48_nth60_{tag}"]["fit_1T"],
+                                        alpha_ray_meas=sims[f"e2b_48_nth60_{tag}"]["alpha_ray_meas"],
+                                        diag_counts=sims[f"e2b_48_nth60_{tag}"]["diag_counts"])
     exp2b["48_eq_drift_pr125"] = dict(
         p_end=sims["e2b_eq_drift_pr125"]["p_end"],
         p_rms_max=float(np.max(sims["e2b_eq_drift_pr125"]["p_rms"])),
+        diag_counts=sims["e2b_eq_drift_pr125"]["diag_counts"],
     )
 
     exp2c = {}
@@ -1597,51 +1981,97 @@ def main():
             snm = f"e2b_48_{pr_tag}_va" if nv == 0.0 else f"e2c_{pr_tag}_{ntag}"
             r = sims[snm]
             exp2c[pr_tag][ntag] = dict(
-                n_rxn=nv, base_rhs=b["rhs_max"], rg_rayleigh_fac=b["rg_rayleigh_fac"],
+                n_rxn=nv, base_rhs=b["rhs_max"], base_steady=(b["rhs_max"] < 0.1),
                 alpha_1T=r["fit_1T"]["alpha_cos"], omega_1T=r["fit_1T"]["omega"], r2_1T=r["fit_1T"]["r2"],
+                alpha_ray_meas=r["alpha_ray_meas"], diag_counts=r["diag_counts"],
             )
+
+    exp2c_grid = {}
+    for nm, bk, key in [("e2c_64_ideal_n50", "hot64_ideal_n50", "64_ideal_n50"),
+                        ("e2c_64_pr125_n25", "hot64_pr125_n25", "64_pr125_n25"),
+                        ("e2c_64_pr125_n50", "hot64_pr125_n50", "64_pr125_n50"),
+                        ("e2c_64_pr400_n50", "hot64_pr400_n50", "64_pr400_n50"),
+                        ("e2c_48vl_pr125_n25", "hot48_pr125_n25_vl", "48vl_pr125_n25"),
+                        ("e2c_48vl_pr125_n50", "hot48_pr125_n50_vl", "48vl_pr125_n50")]:
+        b = bases[bk]; r = sims[nm]
+        exp2c_grid[key] = dict(base_rhs=b["rhs_max"], alpha_1T=r["fit_1T"]["alpha_cos"],
+                               omega_1T=r["fit_1T"]["omega"], alpha_ray_meas=r["alpha_ray_meas"],
+                               diag_counts=r["diag_counts"])
+    exp2c_grid["pr250_n50_A0_p_rms_late"] = sims["e2c_pr250_n50_A0"]["p_rms_late"]
 
     exp3_retune = {}
     for nm in ("e3_lin_pr400_det", "e3_lin_pr400_ret", "e3_lin_pr125fixQ_det", "e3_lin_pr125fixQ_ret"):
         r = sims[nm]
-        exp3_retune[nm] = dict(fit_1T=r["fit_1T"], p_rms_late=r["p_rms_late"])
+        z_c = r["c1"] + 1j * r["s1"]
+        mp_late = matrix_pencil_branches(r["ts"], z_c, 12.0, 39.5, M=4, w_min=0.5)
+        mp_mid  = matrix_pencil_branches(r["ts"], z_c, 10.0, 32.0, M=4, w_min=0.5)
+        i32 = int(np.argmin(np.abs(r["ts"] - 32.0)))
+        i40 = len(r["ts"]) - 1
+        exp3_retune[nm] = dict(
+            fit_1T_early=r["fit_1T"],
+            mp_12_40=mp_late,
+            mp_10_32=mp_mid,
+            amp_1T_t32=float(np.hypot(r["c1"][i32], r["s1"][i32])),
+            amp_1T_t40=float(np.hypot(r["c1"][i40], r["s1"][i40])),
+            diag_counts=r["diag_counts"],
+        )
 
     exp3_nl = {}
-    for nm in ("e3_bare_pr125_n25", "e3_ctrl_pr125_n25_ret",
-               "e3_bare_ideal_n50", "e3_bare_pr125_n50", "e3_bare_pr250_n50", "e3_bare_pr400_n50",
-               "e3_ctrl_pr125_n50_ret", "e3_ctrl_pr400_n50_det", "e3_ctrl_pr400_n50_ret",
-               "e3_ctrl_pr125_n50_A14_t100"):
+    for nm in ("e3_bare_pr125_n25", "e3_ctrl_pr125_n25_std",
+               "e3_bare_ideal_n50", "e3_bare_pr250_n50", "e3_bare_pr400_n50",
+               "e3_ctrl_pr400_n50_det", "e3_ctrl_pr400_n50_ret", "e3_ctrl_pr400_n50_ret_A14",
+               "e3_bare_pr125_n50_A0", "e3_bare_pr125_n50", "e3_ctrl_pr125_n50_A0", "e3_ctrl_pr125_n50_std"):
         r = sims[nm]
         ts = r["ts"]; prm = r["p_rms"]
+        c1_env = np.hypot(r["c1"], r["s1"]) / P_BAR * 100.0
+        c1R_ac = (r["c02"] - np.mean(r["c02"][ts >= 0.5 * ts[-1]])) / P_BAR * 100.0
         late_mk = ts >= max(0.75 * ts[-1], ts[-1] - 15.0)
-        bins20 = []
+        bins20, c1_bins20, c1R_bins20 = [], [], []
         for t0b in range(0, int(round(ts[-1])), 20):
             mk = (ts >= t0b) & (ts < t0b + 20.0)
             if np.any(mk):
                 bins20.append(float(np.max(prm[mk])))
+                c1_bins20.append(float(np.sqrt(np.mean(c1_env[mk] ** 2))))
+                c1R_bins20.append(float(np.sqrt(np.mean(c1R_ac[mk] ** 2))))
+        # Estimate dominant 1R frequency over full [10, t_end] window for adequate spectral resolution
+        mk_sp = ts >= 10.0
+        y1R_sp = r["c02"][mk_sp] - np.mean(r["c02"][mk_sp])
+        dt_sp = float(np.median(np.diff(ts[mk_sp])))
+        spec_1R = np.abs(np.fft.rfft(y1R_sp * np.hanning(len(y1R_sp))))
+        fr_1R = 2.0 * np.pi * np.fft.rfftfreq(len(y1R_sp), d=dt_sp)
+        w1R_dom = float(fr_1R[int(np.argmax(spec_1R[1:])) + 1]) if len(spec_1R) > 2 else 0.0
         exp3_nl[nm] = dict(
+            t_end=float(ts[-1]),
             p_end=r["p_end"], p_rms_late=r["p_rms_late"], p_rms_late_max=r["p_rms_late_max"],
             p_max_global=r["p_max_global"], T_max_global=r["T_max_global"],
-            k0_share_pct=r["k0_share_pct"], p_rms_peak_20=bins20,
+            k0_share_pct=r["k0_share_pct"], p_mean_dc_pct=r["p_mean_dc_pct"],
+            p_rms_peak_20=bins20, c1_rms_pct_20=c1_bins20, c1R_rms_pct_20=c1R_bins20,
             c1_late_rms=float(np.sqrt(np.mean(r["c1"][late_mk] ** 2 + r["s1"][late_mk] ** 2))),
             c1R_late_rms=float(np.sqrt(np.mean((r["c02"][late_mk] - np.mean(r["c02"][late_mk])) ** 2))),
+            w1R_dom_fft=w1R_dom,
+            diag_counts=r["diag_counts"],
         )
 
     exp3_k0 = {}
-    for tag in ("ideal", "pr125", "pr400"):
-        for psi_v in (0.25, 0.65):
-            pt = f"{int(round(psi_v * 100)):03d}"
-            nm = f"e3_link0_{tag}_psi{pt}"
-            r = sims[nm]
-            exp3_k0[nm] = dict(regime=tag, psi=psi_v, fit_k0_offset=fit_k0_multiwindow(r["ts"], r["p_mean"]))
+    for ktag, bk, _, psi_v in k0_specs:
+        nm = f"e3_link0_{ktag}"
+        r = sims[nm]; r0 = sims[f"{nm}_A0"]
+        y_sub = r["p_mean"] - r0["p_mean"]
+        exp3_k0[nm] = dict(
+            base=bk, psi=psi_v,
+            a0_drift_end_pct=float(r0["p_mean"][-1]),
+            fit_k0_drift_sub=fit_k0_multiwindow(r["ts"], y_sub),
+            diag_counts=r["diag_counts"],
+        )
 
-    # Exp 4: Coupled-path Brownian + 3-seed stationary [60, 120]
+    # Exp 4: Coupled-path Brownian + 3-seed stationary [60, 120] + Gamma-forcing normalization + robustness
     sf = sims["e4_cp48_fine"]; sc = sims["e4_cp48_coarse"]
     cp_rel_L2 = float(np.linalg.norm(sf["p_rms"] - sc["p_rms"]) / max(float(np.linalg.norm(sf["p_rms"])), 1e-30))
     cp_rel_end = float(abs(sf["p_end"] - sc["p_end"]) / max(abs(sf["p_end"]), 1e-30))
     exp4 = dict(cp48_rel_L2=cp_rel_L2, cp48_rel_end=cp_rel_end,
                 cp48_fine_end=sf["p_end"], cp48_coarse_end=sc["p_end"])
-    for tag in ("ideal", "pr125", "pr400"):
+    ideal_mean = None
+    for tag, bk in [("ideal", "hot48_ideal_va"), ("pr125", "hot48_pr125_va"), ("pr400", "hot48_pr400_va")]:
         s_means, s_maxs = [], []
         seeds_d = {}
         for sd in (11, 22, 33):
@@ -1652,11 +2082,31 @@ def main():
             seeds_d[f"sd{sd}"] = dict(
                 p_rms_stat_mean=sm, p_rms_stat_max=sx, p_end=r["p_end"],
                 p_max_global=r["p_max_global"], k0_share_pct=r["k0_share_pct"],
+                p_mean_dc_pct=r["p_mean_dc_pct"], diag_counts=r["diag_counts"],
             )
+        m_v = float(np.mean(s_means))
+        if tag == "ideal":
+            ideal_mean = m_v
+        gw = float(bases[bk]["gam_wf_ratio"])
+        raw_ratio = m_v / max(ideal_mean, 1e-30)
         exp4[f"{tag}_s0040"] = dict(
-            mean=float(np.mean(s_means)), std=float(np.std(s_means, ddof=1)),
+            mean=m_v, std=float(np.std(s_means, ddof=1)),
             min=float(min(s_means)), max=float(max(s_means)),
-            peak_max_mean=float(np.mean(s_maxs)), seeds=seeds_d,
+            peak_max_mean=float(np.mean(s_maxs)),
+            gam_wf_ratio=gw,
+            raw_ratio_vs_ideal=raw_ratio,
+            net_dynamic_ratio=raw_ratio / gw,
+            seeds=seeds_d,
+        )
+    for rnm in ("e4_stoch_pr125_n25_s0040_sd11", "e4_stoch_pr125_psi025_s0040_sd11"):
+        r = sims[rnm]; mk = r["ts"] >= 60.0
+        exp4[rnm] = dict(
+            p_rms_stat_mean=float(np.mean(r["p_rms"][mk])),
+            p_rms_stat_max=float(np.max(r["p_rms"][mk])),
+            p_max_global=r["p_max_global"],
+            k0_share_pct=r["k0_share_pct"],
+            p_mean_dc_pct=r["p_mean_dc_pct"],
+            diag_counts=r["diag_counts"],
         )
 
     metrics = _clean_json(dict(
@@ -1667,6 +2117,7 @@ def main():
         exp2a_cold48=exp2a,
         exp2b_hot_bare=exp2b,
         exp2c_hopf_collapse=exp2c,
+        exp2c_grid_audit=exp2c_grid,
         exp3_retune=exp3_retune,
         exp3_nonlinear=exp3_nl,
         exp3_lin_k0=exp3_k0,

@@ -83,6 +83,17 @@ static inline double pr_e_from_rho_T(double rho, double T, double ac, double b, 
     return CV_IG * T + (T * ap - a) * pr_K1(rho, b);
 }
 
+static inline double pr_s_from_rho_T(double rho, double T, double ac, double b, double Tc, double kap) {
+    double r_s = dmax(rho, 1e-10);
+    double T_s = dmax(T, 1e-4);
+    if (ac == 0.0 && b == 0.0) return CV_IG * log(T_s) - R_GAS * log(r_s);
+    double r_c = dmin(r_s, 0.96 / b);
+    double a, ap, app;
+    pr_a_derivs(T_s, ac, Tc, kap, &a, &ap, &app);
+    (void)a; (void)app;
+    return CV_IG * log(T_s) + R_GAS * log(1.0 / r_c - b) + ap * pr_K1(r_c, b);
+}
+
 static inline void pr_props_from_rho_T(
     double rho, double T, double ac, double b, double Tc, double kap,
     double *p_out, double *e_out, double *c_out, double *cv_out, double *gam_gru_out
@@ -122,10 +133,11 @@ static inline void pr_props_from_rho_T(
 /* Closed-form exact quadratic T(rho, p) + e, c for Peng-Robinson (zero iteration, single sqrt/log!) */
 static inline void pr_T_e_c_from_rho_p(
     double rho, double p, double ac, double b, double Tc, double kap,
-    double *T_out, double *e_out, double *c_out
+    double *T_out, double *e_out, double *c_out, long long *diag
 ) {
     if (ac == 0.0 && b == 0.0) {
         double r_s = dmax(rho, 1e-10);
+        if (diag && p < 1e-10) diag[2]++;
         double p_s = dmax(p, 1e-10);
         *T_out = p_s / (r_s * R_GAS);
         *e_out = p_s * INV_GM1 / r_s;
@@ -133,6 +145,7 @@ static inline void pr_T_e_c_from_rho_p(
         return;
     }
     double r_safe = dmin(dmax(rho, 1e-10), 0.96 / b);
+    if (diag && p < 1e-10) diag[2]++;
     double p_safe = dmax(p, 1e-10);
     double br = b * r_safe;
     double omb = 1.0 - br;
@@ -149,7 +162,10 @@ static inline void pr_T_e_c_from_rho_p(
     double disc = dmax(Bq * Bq - 4.0 * Aq * Cq, 0.0);
     double s = (-2.0 * Cq) / (Bq + sqrt(disc));
     double T = Tc * s * s;
-    if (T < 1e-4) { T = 1e-4; s = sqrt(T / Tc); }
+    if (T < 1e-4) {
+        if (diag) diag[4]++;
+        T = 1e-4; s = sqrt(T / Tc);
+    }
 
     double g = 1.0 + kap * (1.0 - s);
     double a = ac * g * g;
@@ -162,6 +178,7 @@ static inline void pr_T_e_c_from_rho_p(
     double dp_dT = r_safe * R_GAS * inv_omb - ap * r2_D;
     double dp_dr = R_GAS * T * (inv_omb * inv_omb) - 2.0 * a * r_safe * (1.0 + br) * (inv_D * inv_D);
     double c2 = dp_dr + (T / (r_safe * r_safe * cv)) * dp_dT * dp_dT;
+    if (diag && c2 < 1e-8) diag[3]++;
 
     *T_out = T;
     *e_out = e_val;
@@ -171,12 +188,14 @@ static inline void pr_T_e_c_from_rho_p(
 /* Strictly convex global Newton inversion e(rho, T) -> T, p, c, cv (single K1 log!) */
 static inline void pr_p_T_c_from_rho_e(
     double rho, double e, double ac, double b, double Tc, double kap,
-    double *p_out, double *T_out, double *c_out, double *cv_out
+    double *p_out, double *T_out, double *c_out, double *cv_out, long long *diag
 ) {
     if (ac == 0.0 && b == 0.0) {
         double r_s = dmax(rho, 1e-10);
         double T = dmax(e * GM1, 1e-4);
-        double p = dmax(r_s * R_GAS * T, 1e-10);
+        double p_raw = r_s * R_GAS * T;
+        if (diag && p_raw < 1e-10) diag[2]++;
+        double p = dmax(p_raw, 1e-10);
         *p_out = p;
         *T_out = T;
         *c_out = sqrt(GAMMA * p / r_s);
@@ -217,6 +236,14 @@ static inline void pr_p_T_c_from_rho_e(
     double dp_dT = r_safe * R_GAS * inv_omb - ap * r2_D;
     double dp_dr = R_GAS * T * (inv_omb * inv_omb) - 2.0 * a * r_safe * (1.0 + br) * (inv_D * inv_D);
     double c2 = dp_dr + (T / (r_safe * r_safe * cv_v)) * dp_dT * dp_dT;
+
+    if (diag) {
+        if (dp_dr <= 0.0) diag[0]++;
+        double p_c = 0.0777960739 * R_GAS * Tc / b;
+        if (T < Tc && p_v < p_c) diag[1]++;
+        if (p_v < 1e-10) diag[2]++;
+        if (c2 < 1e-8) diag[3]++;
+    }
 
     *p_out = dmax(p_v, 1e-10);
     *T_out = T;
@@ -274,7 +301,7 @@ static inline double pr_rho_from_p_T(double p, double T, double ac, double b, do
     return p_s / (Z * RT);
 }
 
-/* Exact 2-step midpoint isentrope T_in(p_in) from (P_BAR, T_in0) */
+/* Exact 2D Newton isentropic PR inlet: solves p(rho,T)=p_in and s(rho,T)=s(rho_in0,T_in0) to ~1e-15 */
 static inline void pr_isentropic_inlet(
     double p_in, double T_in0, double rho_in0, double ac, double b, double Tc, double kap,
     double *rho_out, double *T_out, double *e_out
@@ -287,6 +314,7 @@ static inline void pr_isentropic_inlet(
         *e_out = p_in * INV_GM1 / ri;
         return;
     }
+    /* Initial guess from 2-step midpoint predictor */
     double dp = p_in - P_BAR;
     double p_chk, e_chk, c0, cv0, G0;
     pr_props_from_rho_T(rho_in0, T_in0, ac, b, Tc, kap, &p_chk, &e_chk, &c0, &cv0, &G0);
@@ -299,9 +327,59 @@ static inline void pr_isentropic_inlet(
     double dTdp_1 = G1 * T_mid / (r_mid * c1 * c1);
     double T_i = dmax(T_in0 + dp * dTdp_1, 0.05);
     double r_i = pr_rho_from_p_T(p_in, T_i, ac, b, Tc, kap);
+
+    /* Exact 2D Newton polish on F1 = p(r,T) - p_in = 0, F2 = s(r,T) - s0 = 0 */
+    double s0 = pr_s_from_rho_T(rho_in0, T_in0, ac, b, Tc, kap);
+    double r_hi_lim = 0.96 / b;
+    for (int it = 0; it < 10; it++) {
+        double a, ap, app;
+        pr_a_derivs(T_i, ac, Tc, kap, &a, &ap, &app);
+        double br = b * r_i;
+        double omb = 1.0 - br;
+        double inv_omb = 1.0 / omb;
+        double D = 1.0 + 2.0 * br - br * br;
+        double inv_D = 1.0 / D;
+        double r2_D = (r_i * r_i) * inv_D;
+        double K1 = pr_K1(r_i, b);
+
+        double p_v = r_i * R_GAS * T_i * inv_omb - a * r2_D;
+        double s_v = CV_IG * log(T_i) + R_GAS * log(1.0 / r_i - b) + ap * K1;
+        double F1 = p_v - p_in;
+        double F2 = s_v - s0;
+        if (fabs(F1) <= 1e-14 * dmax(p_in, 1.0) && fabs(F2) <= 1e-14 * CV_IG) break;
+
+        double cv_v = CV_IG + T_i * app * K1;
+        double dp_dT = r_i * R_GAS * inv_omb - ap * r2_D;
+        double dp_dr = R_GAS * T_i * (inv_omb * inv_omb) - 2.0 * a * r_i * (1.0 + br) * (inv_D * inv_D);
+        double ds_dr = -dp_dT / (r_i * r_i);
+        double ds_dT = cv_v / T_i;
+        double det = dp_dr * ds_dT - dp_dT * ds_dr;
+        if (fabs(det) <= 1e-18) break;
+        double dr = -(ds_dT * F1 - dp_dT * F2) / det;
+        double dT = -(-ds_dr * F1 + dp_dr * F2) / det;
+        double step = 1.0;
+        while (step > 1e-4 && (r_i + step * dr <= 1e-10 || r_i + step * dr >= r_hi_lim || T_i + step * dT <= 1e-4)) {
+            step *= 0.5;
+        }
+        r_i = dmin(dmax(r_i + step * dr, 1e-10), r_hi_lim);
+        T_i = dmax(T_i + step * dT, 1e-4);
+        if (fabs(dr) <= 1e-14 * r_i && fabs(dT) <= 1e-14 * T_i) break;
+    }
+
     *rho_out = r_i;
     *T_out = T_i;
     *e_out = pr_e_from_rho_T(r_i, T_i, ac, b, Tc, kap);
+}
+
+/* Public diagnostic helper for exact Newton isentrope audit from Python */
+void rg_isentropic_inlet_c(
+    double p_in, double T_in0, double rho_in0, double ac, double b, double Tc, double kap,
+    double *rho_out, double *T_out, double *e_out, double *ds_out
+) {
+    pr_isentropic_inlet(p_in, T_in0, rho_in0, ac, b, Tc, kap, rho_out, T_out, e_out);
+    double s0 = pr_s_from_rho_T(rho_in0, T_in0, ac, b, Tc, kap);
+    double s1 = pr_s_from_rho_T(*rho_out, *T_out, ac, b, Tc, kap);
+    *ds_out = s1 - s0;
 }
 
 /* =========================================================================
@@ -311,11 +389,11 @@ static inline void hllc_6var_pr(
     double rL, double vnL, double vt1L, double vt2L, double pL, double yfL,
     double rR, double vnR, double vt1R, double vt2R, double pR, double yfR,
     double ac, double b, double Tc, double kap,
-    double F[6]
+    double F[6], long long *diag
 ) {
     double TL, eL, cL, TR, eR, cR;
-    pr_T_e_c_from_rho_p(rL, pL, ac, b, Tc, kap, &TL, &eL, &cL);
-    pr_T_e_c_from_rho_p(rR, pR, ac, b, Tc, kap, &TR, &eR, &cR);
+    pr_T_e_c_from_rho_p(rL, pL, ac, b, Tc, kap, &TL, &eL, &cL, diag);
+    pr_T_e_c_from_rho_p(rR, pR, ac, b, Tc, kap, &TR, &eR, &cR, diag);
     (void)TL; (void)TR;
     double EL = rL * (eL + 0.5 * (vnL * vnL + vt1L * vt1L + vt2L * vt2L));
     double ER = rR * (eR + 0.5 * (vnR * vnR + vt1R * vt1R + vt2R * vt2R));
@@ -407,6 +485,7 @@ typedef struct {
     double *du_dt_c, *dv_dt_c, *dw_dt_c;
     double *port_flux, *p_in_face, *q_noise;
     double *Q1, *R0, *R1;
+    long long diag_counts[5]; /* [0]=spinodal, [1]=subcrit_dome, [2]=p_clamp, [3]=c2_clamp, [4]=T_clamp */
 } RealGasCtx;
 
 static inline size_t IDX3(int i, int j, int k, int nr, int nth) {
@@ -507,6 +586,16 @@ void rg_free_ctx(RealGasCtx *c) {
     free(c);
 }
 
+void rg_reset_diag_c(RealGasCtx *c) {
+    if (!c) return;
+    for (int i = 0; i < 5; i++) c->diag_counts[i] = 0;
+}
+
+void rg_get_diag_c(const RealGasCtx *c, long long out_5[5]) {
+    if (!c || !out_5) return;
+    for (int i = 0; i < 5; i++) out_5[i] = c->diag_counts[i];
+}
+
 void rg_compute_rhs_c(
     RealGasCtx *c,
     const double *Q,
@@ -546,7 +635,7 @@ void rg_compute_rhs_c(
                 double yf = dclip(Q[5 * ncell + id] * inv_Vr, 0.0, 1.0);
 
                 double p_val, T_val, c_val;
-                pr_p_T_c_from_rho_e(rho, e_int, ac, b, Tc, kap, &p_val, &T_val, &c_val, NULL);
+                pr_p_T_c_from_rho_e(rho, e_int, ac, b, Tc, kap, &p_val, &T_val, &c_val, NULL, c->diag_counts);
                 (void)c_val;
 
                 P[0 * ncell + id] = rho;
@@ -604,7 +693,8 @@ void rg_compute_rhs_c(
         }
     } else {
         set_exact_inlet_flux = 1;
-        if (c->n_cav > 0) {
+        int use_cav = (c->n_cav > 0 && cav_Pc != NULL && cav_qt != NULL);
+        if (use_cav) {
             memset(port_flux, 0, n_rt * sizeof(double));
             for (int ic = 0; ic < c->n_cav; ic++) {
                 double qtc = cav_qt[ic];
@@ -618,7 +708,7 @@ void rg_compute_rhs_c(
             double ri, Ti, ei;
             pr_isentropic_inlet(pi, c->T_in0, c->rho_in0, ac, b, Tc, kap, &ri, &Ti, &ei);
             (void)ei;
-            double m_net = m_in_eff - ((c->n_cav > 0) ? port_flux[m] : 0.0);
+            double m_net = m_in_eff - (use_cav ? port_flux[m] : 0.0);
             double ui = m_net / ri;
             double yfi = (m_net >= 0.0) ? c->Y_f_in : P[5 * ncell + m];
             p_in_face[m] = pi;
@@ -693,7 +783,7 @@ void rg_compute_rhs_c(
                     hllc_6var_pr(
                         dmax(qL[0], 1e-10), qL[1], qL[2], qL[3], dmax(qL[4], 1e-10), dclip(qL[5], 0.0, 1.0),
                         dmax(qR[0], 1e-10), qR[1], qR[2], qR[3], dmax(qR[4], 1e-10), dclip(qR[5], 0.0, 1.0),
-                        ac, b, Tc, kap, Fg
+                        ac, b, Tc, kap, Fg, c->diag_counts
                     );
                 }
                 double Fq[NVAR];
@@ -792,7 +882,7 @@ void rg_compute_rhs_c(
                 hllc_6var_pr(
                     dmax(qL[0], 1e-10), vnL, vt1L, qL[3], dmax(qL[4], 1e-10), dclip(qL[5], 0.0, 1.0),
                     dmax(qR[0], 1e-10), vnR, vt1R, qR[3], dmax(qR[4], 1e-10), dclip(qR[5], 0.0, 1.0),
-                    ac, b, Tc, kap, Feg
+                    ac, b, Tc, kap, Feg, c->diag_counts
                 );
                 double Fq[NVAR];
                 Fq[0] = Sm_f * Feg[0];
@@ -855,12 +945,12 @@ void rg_compute_rhs_c(
                     hllc_6var_pr(
                         dmax(qL[0], 1e-10),  qL[3], qL[1], qL[2], dmax(qL[4], 1e-10), dclip(qL[5], 0.0, 1.0),
                         dmax(qL[0], 1e-10), -qL[3], qL[1], qL[2], dmax(qL[4], 1e-10), dclip(qL[5], 0.0, 1.0),
-                        ac, b, Tc, kap, FLg
+                        ac, b, Tc, kap, FLg, c->diag_counts
                     );
                     hllc_6var_pr(
                         dmax(qR[0], 1e-10), -qR[3], qR[1], qR[2], dmax(qR[4], 1e-10), dclip(qR[5], 0.0, 1.0),
                         dmax(qR[0], 1e-10),  qR[3], qR[1], qR[2], dmax(qR[4], 1e-10), dclip(qR[5], 0.0, 1.0),
-                        ac, b, Tc, kap, FRg
+                        ac, b, Tc, kap, FRg, c->diag_counts
                     );
                     size_t idL = base + kl, idR = base + kr;
                     res[0 * ncell + idL] -= S_th_ij * FLg[0]; res[1 * ncell + idL] -= S_th_ij * FLg[2];
@@ -874,7 +964,7 @@ void rg_compute_rhs_c(
                     hllc_6var_pr(
                         dmax(qL[0], 1e-10), qL[3], qL[1], qL[2], dmax(qL[4], 1e-10), dclip(qL[5], 0.0, 1.0),
                         dmax(qR[0], 1e-10), qR[3], qR[1], qR[2], dmax(qR[4], 1e-10), dclip(qR[5], 0.0, 1.0),
-                        ac, b, Tc, kap, Ftg
+                        ac, b, Tc, kap, Ftg, c->diag_counts
                     );
                     double Fq[NVAR];
                     Fq[0] = S_th_ij * Ftg[0]; Fq[1] = S_th_ij * Ftg[2]; Fq[2] = S_th_ij * Ftg[3];
@@ -1182,7 +1272,7 @@ void rg_compute_rhs_c(
     }
 
     /* 8. Cavity ODEs */
-    if (c->n_cav > 0) {
+    if (c->n_cav > 0 && cav_Pc != NULL && cav_qt != NULL && dPc_out != NULL && dqt_out != NULL) {
         for (int ic = 0; ic < c->n_cav; ic++) {
             const double *Wc = c->cav_W + (size_t)ic * n_rt;
             double p_loc = 0.0;
@@ -1244,7 +1334,7 @@ double rg_max_inv_dt_c(const RealGasCtx *c, const double *Q) {
                 double yf = dclip(Q[5 * ncell + id] * inv_Vr, 0.0, 1.0);
 
                 double p, T, cs, cv;
-                pr_p_T_c_from_rho_e(rho, e_int, ac, b, Tc, kap, &p, &T, &cs, &cv);
+                pr_p_T_c_from_rho_e(rho, e_int, ac, b, Tc, kap, &p, &T, &cs, &cv, NULL);
 
                 double inv_hyp = ((fabs(u) + cs) * inv_dx + (fabs(v) + cs) * inv_dr + (fabs(w) + cs) * inv_rdt) * inv_cfl;
                 if (inv_hyp > max_inv) max_inv = inv_hyp;
@@ -1409,7 +1499,7 @@ double rg_relax_axi_block_c(
                 double e_int = E / rho - 0.5 * (u * u + v * v);
                 double yf = dclip(Q[5 * ncell + id] * inv_Vr, 0.0, 1.0);
                 double p, T, cs, cv;
-                pr_p_T_c_from_rho_e(rho, e_int, ac, b, Tc, kap, &p, &T, &cs, &cv);
+                pr_p_T_c_from_rho_e(rho, e_int, ac, b, Tc, kap, &p, &T, &cs, &cv, NULL);
                 double inv_hyp = ((fabs(u) + cs) * inv_dx + (fabs(v) + cs) * inv_dr) * inv_cfl;
                 if (inv_hyp > max_inv) max_inv = inv_hyp;
                 if (mu > 0.0) {

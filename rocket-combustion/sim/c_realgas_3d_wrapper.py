@@ -98,6 +98,17 @@ def load_c_realgas_lib() -> ctypes.CDLL:
     lib.rg_relax_axi_block_c.restype = c_d
     lib.rg_relax_axi_block_c.argtypes = [c_vp, c_dp, c_dp, c_d, c_d, c_d]
 
+    c_llp = ctypes.POINTER(ctypes.c_longlong)
+    lib.rg_reset_diag_c.restype = None
+    lib.rg_reset_diag_c.argtypes = [c_vp]
+    lib.rg_get_diag_c.restype = None
+    lib.rg_get_diag_c.argtypes = [c_vp, c_llp]
+    lib.rg_isentropic_inlet_c.restype = None
+    lib.rg_isentropic_inlet_c.argtypes = [
+        c_d, c_d, c_d, c_d, c_d, c_d, c_d,
+        c_dp, c_dp, c_dp, c_dp,
+    ]
+
     _LIB = lib
     return lib
 
@@ -243,6 +254,18 @@ def pr_fundamental_derivative(rho: float, T: float, eos: dict) -> float:
     c_m = float(pr_props_from_rho_T_np(rho - eps, T - dT_s, eos)["c"])
     dcdr_s = (c_p - c_m) / (2.0 * eps)
     return float(1.0 + (rho / c0) * dcdr_s)
+
+
+def pr_isentropic_inlet_c_eval(p_in: float, T_in0: float, rho_in0: float, eos: dict) -> tuple[float, float, float, float]:
+    """Call C99 exact Newton isentropic inlet; returns (rho, T, e, ds)."""
+    lib = load_c_realgas_lib()
+    ro, To, eo, dso = ctypes.c_double(), ctypes.c_double(), ctypes.c_double(), ctypes.c_double()
+    lib.rg_isentropic_inlet_c(
+        float(p_in), float(T_in0), float(rho_in0),
+        float(eos["ac"]), float(eos["b"]), float(eos["Tc"]), float(eos["kap"]),
+        ctypes.byref(ro), ctypes.byref(To), ctypes.byref(eo), ctypes.byref(dso),
+    )
+    return float(ro.value), float(To.value), float(eo.value), float(dso.value)
 
 
 def pr_matched_Qc(eos: dict, T_in: float = 1.0 / 3.0, T_b: float = T_B, p_ref: float = P_BAR) -> tuple[float, float, float]:
@@ -402,6 +425,20 @@ class RealGasCKernel:
             float(dt_cap), _c_dp(cum_open_flux),
         )
         return steps, float(t_io.value), float(m_io.value), int(idx_io.value)
+
+    def reset_diag(self):
+        self.lib.rg_reset_diag_c(self.ctx)
+
+    def get_diag(self) -> dict[str, int]:
+        arr = (ctypes.c_longlong * 5)()
+        self.lib.rg_get_diag_c(self.ctx, arr)
+        return dict(
+            spinodal=int(arr[0]),
+            subcrit_dome=int(arr[1]),
+            p_clamp=int(arr[2]),
+            c2_clamp=int(arr[3]),
+            T_clamp=int(arr[4]),
+        )
 
     def relax_axi_block(self, Q: np.ndarray, t_now: float, t_target: float, dt_cap: float, rhs_tol: float):
         assert Q.flags["C_CONTIGUOUS"] and Q.dtype == np.float64
