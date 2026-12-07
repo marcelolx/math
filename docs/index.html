@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Open-Notebook Science Log — marcelolx/math</title>
-  <meta name="description" content="Progress log from marcelolx/math: 29 verified numerical physics & engineering entries, 20 independent cross-model peer reviews, and 3 synthesis monographs." />
+  <meta name="description" content="Progress log from marcelolx/math: 30 verified numerical physics & engineering entries, 21 independent cross-model peer reviews, and 3 synthesis monographs." />
   <style>
     :root {
       --bg: #faf9f6;
@@ -221,6 +221,7 @@
     <div class="nav">
       <a class="brand" href="./">marcelolx / math</a>
       <div class="nav-links">
+        <a href="#milestone-17">Milestone 17</a>
         <a href="#milestone-16">Milestone 16</a>
         <a href="#milestone-15">Milestone 15</a>
         <a href="#milestone-14">Milestone 14</a>
@@ -246,17 +247,49 @@
 
   <main>
     <article>
-      <div class="meta">Progress Log &middot; Updated 2026-12-06 &middot; Open-Notebook Science</div>
-      <h1>29 Verified Entries, 20 Adversarial Peer Reviews, and What Broke Along the Way</h1>
+      <div class="meta">Progress Log &middot; Updated 2026-12-07 &middot; Open-Notebook Science</div>
+      <h1>30 Verified Entries, 21 Adversarial Peer Reviews, and What Broke Along the Way</h1>
       <p class="subtitle">
         An open, reproducible computational-physics notebook across rocket combustion, plasma nozzles, and renewable power grids—where every formula is cross-checked against PDEs, archived with independent audit receipts, and gated by automated repo checks.
       </p>
 
       <div class="stats">
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Research Tracks</span></div>
-        <div class="stat"><span class="stat-num">29</span><span class="stat-lbl">Verified Entries</span></div>
-        <div class="stat"><span class="stat-num">20</span><span class="stat-lbl">Peer Reviews</span></div>
+        <div class="stat"><span class="stat-num">30</span><span class="stat-lbl">Verified Entries</span></div>
+        <div class="stat"><span class="stat-num">21</span><span class="stat-lbl">Peer Reviews</span></div>
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Syntheses</span></div>
+      </div>
+
+      <h2 id="milestone-17">Milestone 17 Update: Passive &amp; Active Feed-Line Accumulator (Pogo Suppressor) for Thermal-Preheating <em>k</em> = 0 Chugging &amp; Stochastic Resonance (<code>024</code>)</h2>
+      <p>
+        <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/entries/024-3d-feed-accumulator-pogo.md">Entry <code>024</code></a> resolves the supercritical thermal-preheating <em>k</em> = 0 chugging trade-off uncovered in Entry <code>022</code> by coupling a conserved <strong>6-state hydraulic feed-line network</strong> (upstream downcomer inertance &tau;<sub><em>u</em></sub>, resistive-inertive-compliant side-branch gas accumulator (<em>C<sub>a</sub></em>, <em>L<sub>a</sub></em>, <em>R<sub>a</sub></em>, <em>R</em><sub><em>a</em>,nl</sub>), check-valve orifice with quadratic drop, and a 2nd-order mechanical-hard-stop servo-valve with causal lead) directly into our <strong>11-equation non-isothermal 3D cylindrical spray C99 kernel</strong> (<code>KERNEL_SHA = edead1a2f3c3</code>, live <code>inspect.getsource</code> raw-trace <code>PHYSICS_CACHE_SHA = b614c7090b3d46bc</code>, bit-exact deterministic JSON SHA-256 <code>ae5fc15c...</code>). Independently audited in <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-21-rocket-024.md"><strong>Peer Review #21</strong></a> (Claude Opus 5.5, equation-level NumPy feed verifier <code>0.0</code> RHS parity / <code>9&times;10<sup>&minus;7</sup></code> transfer function / exact Lyapunov law + 80 axisymmetric and 14 full-3D probe runs) and hardened across all 25 checklist items (<strong>5 converged bases + 188 simulations: 48 full 3D <code>48&times;14&times;40</code> + 140 axisymmetric</strong>): exact 12-config RHS parity (<code>5.55&times;10<sup>&minus;16</sup></code> feed, <code>0.0</code> PDE), 7-frequency FD-Jacobian transfer function (<code>9.44&times;10<sup>&minus;7</sup></code>), 50-state Lyapunov conservation (<code>5.68&times;10<sup>&minus;15</sup></code>), <code>0/2000</code> nonlinear passivity violations, <code>0/576</code> nonlinear RK2 stiffness failures, exact Entry <code>022</code> reconciliation at &tau;<sub>inj</sub> = 0.35 (<code>+0.00075</code>, &omega; = 0.1378 in full 3D), and coupled-path Brownian invariance (<code>6.88&times;10<sup>&minus;5</sup></code> active / <code>6.96&times;10<sup>&minus;5</sup></code> passive).
+      </p>
+      <figure>
+        <img src="assets/fig_exp024_passive_accumulator.png" alt="Short-line capacitive phase-lead stabilization at psi_u/psi_d=0.22/0.03, long-downcomer passive anti-resonance C_a sweep and R_a=0.08-0.10 damping plateau via 3-pair Matrix-Pencil" />
+        <figcaption>
+          <strong>Entry <code>024</code> (Exp 2, hardened per Peer Review #21):</strong> Short-line capacitive phase-lead stabilization (arg <em>Z</em><sub>eff</sub> &lt; 0) retracting the initial |<em>Z</em>| ceiling&mdash;shifting drop upstream (0.22/0.03) yields &alpha; = &minus;0.00771 axi / &minus;0.00755 full 3D (left), long-downcomer (&psi; = 0.14, &tau;<sub><em>u</em></sub> = 18) passive anti-resonance peak near <em>C<sub>a</sub></em> &approx; 19.8 vs. over-compliant short-circuit at <em>C<sub>a</sub></em> = 60 (middle), and model-order-selected 3-pair Matrix-Pencil establishing the broad <em>R<sub>a</sub></em> = 0.08&ndash;0.10 damping plateau (&minus;0.0221/&minus;0.0222 axi, &minus;0.0230 full 3D, 1.39&times; stronger than &psi; = 0.65 at 4.6&times; lower DC head, right).
+        </figcaption>
+      </figure>
+      <p>
+        On short feed lines (&psi; = 0.25, &tau;<sub><em>u</em></sub> = 2.0), Peer Review #21 overturned our initial &ldquo;Passive Impedance Magnitude Ceiling&rdquo;: stability tracks <strong>capacitive phase lead (arg <em>Z</em><sub>eff</sub> &lt; 0)</strong> rather than |<em>Z</em><sub>eff</sub>|, so shifting resistance upstream (&psi;<sub><em>u</em></sub>/&psi;<sub><em>d</em></sub> = 0.22/0.03) stabilizes short lines to &alpha; = <strong>&minus;0.00771</strong> axi / <strong>&minus;0.00755</strong> full 3D (<em>C<sub>a</sub></em> = 12, <em>R<sub>a</sub></em> = 0.05), though ~5&times; weaker than active control. On long deep-throttle downcomers (&psi; = 0.14, &tau;<sub><em>u</em></sub> = 18), tuning <em>C<sub>a</sub></em> &approx; <em>C</em><sub><em>a</em>,res</sub> = 19.8 on the broad <em>R<sub>a</sub></em> = 0.08&ndash;0.10 plateau flips bare +0.01827 (+0.01751 3D) to <strong>&minus;0.02224</strong> axi / <strong>&minus;0.02304</strong> full 3D via two-branch frequency approach (0.109/0.187 &rarr; 0.126/0.140), quenching full-3D <em>A</em><sub>0</sub> = 14% shocks monotonically to 0.15% by <em>t</em> = 240. Meanwhile, a <strong>zero-head-penalty 2nd-order active servo-valve</strong> (&omega;<sub><em>v</em></sub> = 0.40, <em>K<sub>p</sub></em> = 0.75) achieves <strong>&minus;0.03632</strong> axi / <strong>&minus;0.03859</strong> full 3D (peaking &minus;0.05260 at &omega;<sub><em>v</em></sub> = 0.25, &le; 3% spread across <code>64xs</code> and <code>van_albada</code>), flips to active amplification (+0.00554, 1.44&times; bare) when sluggish (&omega;<sub><em>v</em></sub> &le; 0.12), and exhibits a sharp causal-lead trade-off: <em>K<sub>d</sub></em> = 3.5 rescues sluggish valves (&omega;<sub><em>v</em></sub> = 0.10 &rarr; &minus;0.00108, 0.18 &rarr; &minus;0.02470) via a second low-frequency branch (&omega; &approx; 0.054&ndash;0.084), <strong>but degrades fast valves 2.6&ndash;4.9&times;</strong> (&minus;0.0363 &rarr; &minus;0.0139 at 0.40; &minus;0.0251 &rarr; &minus;0.0051 at 2.0) and raises stochastic RMS (6.64% &rarr; 7.83%).
+      </p>
+      <figure>
+        <img src="assets/fig_exp024_active_servo_valve.png" alt="Active 2nd-order servo-valve bandwidth cliff, causal lead Kd=3.5 slow-valve rescue vs fast-valve degradation, and true mechanical hard-stop u_max saturation quench" />
+        <figcaption>
+          <strong>Entry <code>024</code> (Exp 3, hardened per Peer Review #21):</strong> Zero-head-penalty active servo-valve bandwidth curve (&omega;<sub><em>v</em></sub> &le; 0.12 flips to active amplification) with <code>64xs</code>/<code>van_albada</code> verification (left), 3-pair MP causal-lead <em>K<sub>d</sub></em> = 3.5 rescue of slow valves vs. 2.6&ndash;4.9&times; degradation of fast valves (middle), and true mechanical hard-stop (<code>f_hard_stop = 1</code>) nonlinear quench across <em>u</em><sub>max</sub> = 0.02&ndash;0.15 through <em>t</em> = 240&ndash;320 (right).
+        </figcaption>
+      </figure>
+      <p>
+        Under true mechanical hard stops (<code>f_hard_stop = 1</code>), <em>u</em><sub>max</sub> = 0.05 quenches 14% bombs cleanly to 0.24% (<em>t</em> = 160), while even tight <em>u</em><sub>max</sub> = 0.02 decays monotonically (0.18% 3D at <em>t</em> = 240, 0.011&ndash;0.020% axi at <em>t</em> = 320). Matched bare 3D <em>1T</em>/<em>1R</em> controls isolate subsystem roles cleanly: baffles and cavities annihilate <em>1T</em>/<em>1R</em> (0.00% both), while the active valve eliminates shock-seeded <em>k</em> = 0 leakage (3.02% &rarr; 0.06%, 0.92% &rarr; 0.04%). Finally, replacing unmatched references with <strong>block-size-independent CRN matched stationary &psi; = 0.65 ensembles</strong> proves that zero-head-penalty active control beats matched &psi; = 0.65 on <strong>4/4 full-3D seeds</strong> (<strong>5.31 &plusmn; 1.68%</strong> vs. <strong>6.78 &plusmn; 2.52%</strong>, 1.28&times;, paired <em>p</em> = 0.0444; deep-throttle passive <strong>6.34 &plusmn; 3.04%</strong>, stationary <em>g</em><sub>52</sub> = 1.02, 0% check-valve closure) and <strong>7/8 axisymmetric seeds</strong> (<strong>6.64 &plusmn; 1.95%</strong> vs. <strong>7.71 &plusmn; 2.35%</strong>, 1.16&times;, paired <em>p</em> = 0.0146, Wilcoxon <em>p</em> = 0.0234), where 40-unit growth bins explicitly separate non-stationary growing bare transients (39.29 &plusmn; 4.36% long with 4.1% check-valve closure and 197.9% <em>M<sub>c</sub></em> spikes; 12.79 &plusmn; 5.06% short, <em>g</em><sub>52</sub> = 1.63&times;) from stationary forcing-limited controlled floors.
+      </p>
+      <figure>
+        <img src="assets/fig_exp024_3d_nonlinear_stochastic.png" alt="Full 3D A0=14% shock quench for passive and active Pogo suppressors, matched 3D bare vs active 1T and 1R subsystem isolation, and matched CRN stationary 3D and 8-seed axi stochastic ensembles" />
+        <figcaption>
+          <strong>Entry <code>024</code> (Exp 4, hardened per Peer Review #21):</strong> Full-3D <em>A</em><sub>0</sub> = 14% shock quench for deep-throttle passive (<em>t</em> = 240) and short-line hard-stop active control vs. over-compliant <em>C<sub>a</sub></em> = 60 failure (left), matched 3D <em>1T</em>/<em>1R</em> subsystem isolation (middle), and block-size-independent CRN matched stationary 4-seed full-3D and 8-seed axisymmetric stochastic ensembles (right).
+        </figcaption>
+      </figure>
+      <div class="callout">
+        <strong>Archived Audit Receipt &amp; Explicit Scope:</strong> Full verbatim audit archived at <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-21-rocket-024.md">Peer Review #21 (<code>024</code>, commit <code>ea99bfb</code>)</a> and synthesized in <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/SYNTHESIS.md">Law #27 &amp; Dead End #26</a>. Lumped incompressible-liquid feed ODE coupled to the 11-equation non-isothermal 3D Euler&ndash;Euler spray combustor (no distributed 1D waterhammer wave acoustics or turbopump cavitation compliance yet; bare long-downcomer stochastic runs flagged as non-stationary growing transients hitting check-valve closure).
       </div>
 
       <h2 id="milestone-16">Milestone 16 Update: Real-Gas Supercritical Peng&ndash;Robinson EOS, Exact Thompson &Gscr; Steepening &amp; Transcritical Widom-Line Thermoacoustics (<code>023</code>)</h2>
@@ -837,7 +870,7 @@ uv run python plasma-nozzles/sim/exp001_mhd_kelvin_helmholtz.py
 uv run python grid-stability/sim/exp001_gfm_placement_and_saturation.py</code></pre>
 
       <p>
-        Next up: <strong>passive and active feed-line accumulator / Pogo suppression</strong> coupled to Entry <code>022</code>&rsquo;s 11-equation non-isothermal preheating spray combustor to eliminate supercritical &omega; &approx; 0.125 <em>k</em> = 0 chugging at &psi; = 0.25 and slash the stochastic chugging floor without sacrificing injector stiffness (<code>rocket-combustion/024</code>), plus binary multi-species Peng&ndash;Robinson LOX&ndash;CH4 mixing rules (<code>rocket-combustion/025</code>), 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>), and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
+        Next up: <strong>binary multi-species supercritical Peng&ndash;Robinson LOX&ndash;CH4 mixing rules and distributed chamber-wall acoustic liner impedance</strong> in the 3D smooth-bell combustor (<code>rocket-combustion/025</code>), plus 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>) and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
       </p>
 
       <footer>
