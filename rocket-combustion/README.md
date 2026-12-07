@@ -2,7 +2,7 @@
 
 Investigating thermoacoustic combustion instability in rocket chambers—modeling the feedback loop between acoustic pressure waves and unsteady heat release (Rayleigh criterion) to explore stabilization mechanisms, geometric damping, nonlinear triggering, and 1D/2D compressible Euler shock dynamics.
 
-> **Consolidated Monograph:** See [`SYNTHESIS.md`](./SYNTHESIS.md) for the unified quantitative design laws, documented dead ends, and verified scope across Entries `000`–`024`. Audit receipts are archived in [`../reviews/README.md`](../reviews/README.md).
+> **Consolidated Monograph:** See [`SYNTHESIS.md`](./SYNTHESIS.md) for the unified quantitative design laws, documented dead ends, and verified scope across Entries `000`–`025`. Audit receipts are archived in [`../reviews/README.md`](../reviews/README.md).
 
 ## Entries
 
@@ -33,3 +33,4 @@ Investigating thermoacoustic combustion instability in rocket chambers—modelin
 | [022-3d-nonisothermal-spray-preheating.md](./entries/022-3d-nonisothermal-spray-preheating.md) | Non-Isothermal 3D Euler–Euler Spray: Coupled Thermo-Viscous Marble Damping, Liquid-Loading vs. Preheating Decomposition & Supercritical $k = 0$ Chugging Trade-Off | ✅ | [Review #19](../reviews/peer-review-19-rocket-022.md) (`fb7c0a9`) |
 | [023-3d-realgas-supercritical-eos.md](./entries/023-3d-realgas-supercritical-eos.md) | Real-Gas Supercritical Peng–Robinson EOS & Transcritical Widom-Line Thermoacoustics in the 3D Smooth-Bell Combustor | ✅ | [Review #20](../reviews/peer-review-20-rocket-023.md) (`8ad88d1`) |
 | [024-3d-feed-accumulator-pogo.md](./entries/024-3d-feed-accumulator-pogo.md) | Passive & Active Feed-Line Accumulator (Pogo Suppressor) for Thermal-Preheating $k = 0$ Chugging & Stochastic Resonance | ✅ | [Review #21](../reviews/peer-review-21-rocket-024.md) (`ea99bfb`) |
+| [025-3d-multisp-pr-wall-liner.md](./entries/025-3d-multisp-pr-wall-liner.md) | Binary Multi-Species Supercritical Peng–Robinson (LOX–CH4) Mixing Rules, Radial Fuel-Film Stratification & Conserved Distributed Outer-Wall Acoustic Liners | 🟡 | Pending Review #22 |
