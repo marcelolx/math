@@ -68,8 +68,8 @@ def load_c_pogo_lib() -> ctypes.CDLL:
 
     lib.pogo_ctx_create.restype = _c_void_p
     lib.pogo_ctx_create.argtypes = (
-        [_c_int] * 17
-        + [_c_dbl] * 43
+        [_c_int] * 18
+        + [_c_dbl] * 44
         + [_c_dbl_p] * 27
         + [_c_u8_p] * 2
         + [_c_dbl_p] * 7
@@ -83,7 +83,7 @@ def load_c_pogo_lib() -> ctypes.CDLL:
         _c_dbl_p, _c_dbl_p, _c_dbl_p, _c_dbl_p, _c_dbl_p,
     ]
     lib.pogo_max_inv_dt_c.restype = _c_dbl
-    lib.pogo_max_inv_dt_c.argtypes = [_c_void_p, _c_dbl_p]
+    lib.pogo_max_inv_dt_c.argtypes = [_c_void_p, _c_dbl_p, _c_dbl_p]
 
     lib.pogo_advance_rk2_block_c.restype = _c_int
     lib.pogo_advance_rk2_block_c.argtypes = [
@@ -114,11 +114,12 @@ def pogo_feed_admittance(s: complex, fp: dict) -> complex:
         tau_df = float(fp.get("tau_df", 0.5))
         wv = float(fp.get("w_v", 0.0))
         zetav = float(fp.get("zeta_v", 0.5))
+        tau_act = float(fp.get("tau_act", 0.0))
         Gc = Kp + (Kd * s / (1.0 + s * tau_df) if tau_df > 0.0 else 0.0)
         if wv > 0.0:
             Gv = (wv * wv) / (s * s + 2.0 * zetav * wv * s + wv * wv)
-        elif zetav > 0.0:
-            Gv = 1.0 / (1.0 + s * zetav)
+        elif tau_act > 0.0:
+            Gv = 1.0 / (1.0 + s * tau_act)
         else:
             Gv = 1.0
         G_act = Gc * Gv
@@ -189,6 +190,7 @@ class PogoCKernel:
 
         fc = feed_cfg or {}
         feed_mode = int(fc.get("feed_mode", 0))
+        f_hard_stop = int(fc.get("hard_stop", 0))
         f_psi = float(fc.get("psi", 0.25))
         f_tau_inj = float(fc.get("tau_inj", 1.0))
         f_psi_u = float(fc.get("psi_u", 0.15))
@@ -203,6 +205,7 @@ class PogoCKernel:
         f_tau_df = float(fc.get("tau_df", 0.5))
         f_wv = float(fc.get("w_v", 0.0))
         f_zetav = float(fc.get("zeta_v", 0.5))
+        f_tau_act = float(fc.get("tau_act", 0.0))
         f_umax = float(fc.get("u_max", 0.0))
 
         def f64(a):
@@ -254,7 +257,7 @@ class PogoCKernel:
             nx, nr, nth, mode_id, int(outer_wall_noslip),
             int(has_baffles), int(baffle_noslip), int(has_feed), int(f_nl), int(f_check_valve),
             self.n_cav, int(has_noise), int(track_open_budget), int(slip_mode),
-            lim_id, int(sp.get("heatup_gate", 0)), feed_mode,
+            lim_id, int(sp.get("heatup_gate", 0)), feed_mode, f_hard_stop,
             float(M_c), float(g["dth"]), float(mu), float(k_th), float(D_v),
             float(sp["Theta"]), float(sp["Y_l_in"]), float(Q_c), float(L_vap),
             float(sp["kv"]), float(sp["Arxn"]), float(sp["theta_a"]), float(sp["n_rxn"]),
@@ -264,7 +267,7 @@ class PogoCKernel:
             float(sp.get("beta_T", 0.0)), float(sp.get("T_boil", 0.45)), float(sp.get("dT_boil", 0.05)),
             f_psi, f_tau_inj, float(p_face_base), float(A_in_tot),
             f_psi_u, f_psi_d, f_tau_u, f_tau_d, f_Ca, f_Ra, f_Ra_nl,
-            f_Kp, f_Kd, f_tau_df, f_wv, f_zetav, f_umax,
+            f_Kp, f_Kd, f_tau_df, f_wv, f_zetav, f_tau_act, f_umax,
             float(cfl), float(noise_sigma), float(noise_t_off),
             _ptr_f64(b["dx_c"]), _ptr_f64(b["dx_f"]), _ptr_f64(b["dx_span"]),
             _ptr_f64(b["wL_xf"]), _ptr_f64(b["wR_xf"]),

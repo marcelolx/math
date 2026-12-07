@@ -137,7 +137,8 @@ typedef struct {
     int limiter_id;         /* 0 = van_leer, 1 = minmod, 2 = van_albada */
     int heatup_gate;        /* 0 = isothermal-rate vap, 1 = sigmoid f_heat(T_l; T_boil, dT_boil) */
     int feed_mode;          /* 0 = single-lump, 1 = 2-branch passive accum, 2 = active valve, 3 = hybrid */
-    int last_u_sat;         /* 1 if |u_raw| >= f_umax on most recent RHS evaluation */
+    int f_hard_stop;        /* 0 = command clip only, 1 = hard mechanical stroke stop u_eff = clip(u_act, +-u_max) */
+    int last_u_sat;         /* 1 if command or hard stop saturated on most recent RHS evaluation */
 
     double M_c, dth, mu, k_th, D_v;
     double Theta, T_in0, rho_g_in0, Y_l_in, Z_in, Q_c, L_vap, e_l0;
@@ -145,7 +146,7 @@ typedef struct {
     double kappa_c, c_l, tau_T, beta_T, T_boil, dT_boil;
     double f_psi, f_tau_inj, p_face_base, A_in_tot;
     double f_psi_u, f_psi_d, f_tau_u, f_tau_d, f_Ca, f_Ra, f_Ra_nl;
-    double f_Kp, f_Kd, f_tau_df, f_wv, f_zetav, f_umax;
+    double f_Kp, f_Kd, f_tau_df, f_wv, f_zetav, f_tau_act, f_umax;
     double cfl, noise_sigma, noise_t_off;
 
     const double *dx_c, *dx_f, *dx_span, *wL_xf, *wR_xf;
@@ -179,7 +180,7 @@ PogoCtx *pogo_ctx_create(
     int nx, int nr, int nth, int mode, int outer_wall_noslip,
     int has_baffles, int baffle_noslip, int has_feed, int f_nl, int f_check_valve,
     int n_cav, int has_noise, int track_open_budget, int slip_mode,
-    int limiter_id, int heatup_gate, int feed_mode,
+    int limiter_id, int heatup_gate, int feed_mode, int f_hard_stop,
     double M_c, double dth, double mu, double k_th, double D_v,
     double Theta, double Y_l_in, double Q_c, double L_vap,
     double kv, double Arxn, double theta_a, double n_rxn, double ap, double aT,
@@ -188,7 +189,7 @@ PogoCtx *pogo_ctx_create(
     double f_psi, double f_tau_inj, double p_face_base, double A_in_tot,
     double f_psi_u, double f_psi_d, double f_tau_u, double f_tau_d,
     double f_Ca, double f_Ra, double f_Ra_nl,
-    double f_Kp, double f_Kd, double f_tau_df, double f_wv, double f_zetav, double f_umax,
+    double f_Kp, double f_Kd, double f_tau_df, double f_wv, double f_zetav, double f_tau_act, double f_umax,
     double cfl, double noise_sigma, double noise_t_off,
     const double *dx_c, const double *dx_f, const double *dx_span, const double *wL_xf, const double *wR_xf,
     const double *deta_c, const double *deta_f, const double *deta_span, const double *wL_ef, const double *wR_ef,
@@ -209,7 +210,7 @@ PogoCtx *pogo_ctx_create(
     c->has_feed = has_feed; c->f_nl = f_nl; c->f_check_valve = f_check_valve;
     c->n_cav = n_cav; c->has_noise = has_noise; c->track_open_budget = track_open_budget;
     c->slip_mode = slip_mode; c->limiter_id = limiter_id; c->heatup_gate = heatup_gate;
-    c->feed_mode = feed_mode;
+    c->feed_mode = feed_mode; c->f_hard_stop = f_hard_stop;
     c->M_c = M_c; c->dth = dth; c->mu = mu; c->k_th = k_th; c->D_v = D_v;
     c->Theta = Theta; c->T_in0 = T_B / Theta; c->rho_g_in0 = P_BAR / c->T_in0;
     c->Y_l_in = Y_l_in; c->Z_in = Y_l_in / dmax(1.0 - Y_l_in, 1e-6);
@@ -222,7 +223,7 @@ PogoCtx *pogo_ctx_create(
     c->f_psi_u = f_psi_u; c->f_psi_d = f_psi_d; c->f_tau_u = f_tau_u; c->f_tau_d = f_tau_d;
     c->f_Ca = f_Ca; c->f_Ra = f_Ra; c->f_Ra_nl = f_Ra_nl;
     c->f_Kp = f_Kp; c->f_Kd = f_Kd; c->f_tau_df = f_tau_df;
-    c->f_wv = f_wv; c->f_zetav = f_zetav; c->f_umax = f_umax;
+    c->f_wv = f_wv; c->f_zetav = f_zetav; c->f_tau_act = f_tau_act; c->f_umax = f_umax;
     c->cfl = cfl; c->noise_sigma = noise_sigma; c->noise_t_off = noise_t_off;
 
     c->dx_c = dx_c; c->dx_f = dx_f; c->dx_span = dx_span; c->wL_xf = wL_xf; c->wR_xf = wR_xf;
@@ -1075,6 +1076,7 @@ void pogo_compute_rhs_c(
     /* 9. Coupled 6-State Feed-Line Accumulator & Active Servo-Valve ODEs
      *    feed_state = {m_u, m_inj, dp_a, u_act, v_act, p_filt}
      */
+    c->last_u_sat = 0;
     if (dfeed_out != NULL) {
         for (int idx = 0; idx < NFEED; idx++) dfeed_out[idx] = 0.0;
     }
@@ -1108,20 +1110,26 @@ void pogo_compute_rhs_c(
                     dfeed_out[5] = dp_dt_est;
                 }
                 double u_raw = c->f_Kp * dp_rel + c->f_Kd * dp_dt_est;
-                c->last_u_sat = (c->f_umax > 0.0 && fabs(u_raw) >= c->f_umax) ? 1 : 0;
+                int cmd_sat = (c->f_umax > 0.0 && fabs(u_raw) >= c->f_umax) ? 1 : 0;
                 double u_cmd = (c->f_umax > 0.0) ? dclip(u_raw, -c->f_umax, c->f_umax) : u_raw;
                 if (c->f_wv > 0.0) {
                     /* 2nd-order electro-hydraulic servo-valve: u'' + 2*zeta*wv*u' + wv^2*u = wv^2*u_cmd */
                     dfeed_out[3] = v_act_now;
                     dfeed_out[4] = (c->f_wv * c->f_wv) * (u_cmd - u_act_now) - 2.0 * c->f_zetav * c->f_wv * v_act_now;
                     u_act_eff = u_act_now;
-                } else if (c->f_zetav > 0.0) {
-                    /* Optional 1st-order actuator lag with time constant tau_act = f_zetav */
-                    dfeed_out[3] = (u_cmd - u_act_now) / c->f_zetav;
+                } else if (c->f_tau_act > 0.0) {
+                    /* Explicit 1st-order actuator lag with dedicated time constant f_tau_act */
+                    dfeed_out[3] = (u_cmd - u_act_now) / c->f_tau_act;
                     u_act_eff = u_act_now;
                 } else {
                     u_act_eff = u_cmd;
                 }
+                int stop_sat = 0;
+                if (c->f_hard_stop && c->f_umax > 0.0) {
+                    if (fabs(u_act_eff) >= c->f_umax) stop_sat = 1;
+                    u_act_eff = dclip(u_act_eff, -c->f_umax, c->f_umax);
+                }
+                c->last_u_sat = (cmd_sat || stop_sat) ? 1 : 0;
             }
 
             if (c->feed_mode == 2) {
@@ -1163,7 +1171,7 @@ void pogo_compute_rhs_c(
     }
 }
 
-double pogo_max_inv_dt_c(const PogoCtx *c, const double *Q) {
+double pogo_max_inv_dt_c(const PogoCtx *c, const double *Q, const double *feed_state) {
     const int nx = c->nx, nr = c->nr, nth = c->nth;
     const size_t ncell = (size_t)nx * nr * nth;
     const double inv_cfl = 1.0 / c->cfl;
@@ -1228,18 +1236,28 @@ double pogo_max_inv_dt_c(const PogoCtx *c, const double *Q) {
             }
         }
     }
-    /* Feed-network & active servo-valve explicit RK2 stiffness guard */
+    /* Feed-network & active servo-valve explicit RK2 stiffness guard (incl. nonlinear orifice & port-drag slopes) */
     if (c->has_feed && c->feed_mode > 0) {
         double inv_f = 0.0;
         if ((c->feed_mode == 1 || c->feed_mode == 3) && c->f_Ca > 0.0) {
-            double ku = (1.0 + c->f_Ra / (2.0 * c->f_psi_u)) / c->f_tau_u;
-            double kd = (1.0 + c->f_Ra / (2.0 * c->f_psi_d)) / c->f_tau_d;
+            double su = 1.0, sd = 1.0, qa_abs = 0.0;
+            if (feed_state != NULL && c->M_c > 0.0) {
+                double m_cur = c->f_check_valve ? dmax(0.0, feed_state[1]) : feed_state[1];
+                if (c->f_nl) {
+                    su = dmax(1.0, fabs(feed_state[0]) / c->M_c);
+                    sd = dmax(1.0, fabs(m_cur) / c->M_c);
+                }
+                qa_abs = fabs(feed_state[0] - m_cur) / c->M_c;
+            }
+            double ra_eff = c->f_Ra + 2.0 * c->f_Ra_nl * qa_abs;
+            double ku = (su + ra_eff / (2.0 * c->f_psi_u)) / c->f_tau_u;
+            double kd = (sd + ra_eff / (2.0 * c->f_psi_d)) / c->f_tau_d;
             double wa = sqrt((1.0 / (2.0 * c->f_psi_u * c->f_tau_u) + 1.0 / (2.0 * c->f_psi_d * c->f_tau_d)) / c->f_Ca);
             inv_f = dmax(inv_f, (ku + kd + 2.0 * wa) / 0.35);
         }
         if (c->feed_mode == 2 || c->feed_mode == 3) {
             double kv_act = (c->f_wv > 0.0) ? (2.0 * c->f_wv * dmax(1.0, c->f_zetav))
-                                            : ((c->f_zetav > 0.0) ? (1.0 / c->f_zetav) : 0.0);
+                                            : ((c->f_tau_act > 0.0) ? (1.0 / c->f_tau_act) : 0.0);
             double kf_df = (c->f_tau_df > 0.0) ? (1.0 / c->f_tau_df) : 0.0;
             inv_f = dmax(inv_f, (kv_act + kf_df) / 0.35);
         }
@@ -1277,7 +1295,7 @@ int pogo_advance_rk2_block_c(
     for (int s = 0; s < n_sub; s++) {
         double t = *t_io;
         if (t >= t_end - 1e-12) break;
-        double dt = (fixed_dt > 0.0) ? dmin(fixed_dt, t_end - t) : dmin(1.0 / pogo_max_inv_dt_c(c, Q), t_end - t);
+        double dt = (fixed_dt > 0.0) ? dmin(fixed_dt, t_end - t) : dmin(1.0 / pogo_max_inv_dt_c(c, Q, feed_state_io), t_end - t);
         if (dt <= 0.0) break;
 
         double *q_noise = NULL;
@@ -1303,9 +1321,11 @@ int pogo_advance_rk2_block_c(
         if (feed_state_io != NULL) {
             for (int idx = 0; idx < NFEED; idx++) fs1[idx] = feed_state_io[idx] + dt * df1[idx];
         }
-        for (int ic = 0; ic < nc; ic++) {
-            c->Pc1[ic] = cav_Pc[ic] + dt * c->dPc1[ic];
-            c->qt1[ic] = cav_qt[ic] + dt * c->dqt1[ic];
+        if (nc > 0 && cav_Pc != NULL && cav_qt != NULL) {
+            for (int ic = 0; ic < nc; ic++) {
+                c->Pc1[ic] = cav_Pc[ic] + dt * c->dPc1[ic];
+                c->qt1[ic] = cav_qt[ic] + dt * c->dqt1[ic];
+            }
         }
 
         pogo_compute_rhs_c(c, c->Q1, c->Pc1, c->qt1, (feed_state_io != NULL) ? fs1 : NULL, q_noise, c->k2, c->dPc2, c->dqt2, df2, c->track_open_budget ? bf2 : NULL);
@@ -1313,17 +1333,24 @@ int pogo_advance_rk2_block_c(
         if (feed_state_io != NULL) {
             for (int idx = 0; idx < NFEED; idx++) feed_state_io[idx] = 0.5 * (feed_state_io[idx] + fs1[idx] + dt * df2[idx]);
             if (feed_diag_io != NULL) {
-                double ua = fabs(feed_state_io[3]);
+                double u_state = feed_state_io[3];
+                double u_eff = (c->f_hard_stop && c->f_umax > 0.0) ? dclip(u_state, -c->f_umax, c->f_umax) : u_state;
+                double ua = fabs(u_state);
                 double da = fabs(feed_state_io[2]);
                 if (ua > feed_diag_io[0]) feed_diag_io[0] = ua;
                 if (da > feed_diag_io[1]) feed_diag_io[1] = da;
-                feed_diag_io[2] += feed_state_io[3] * feed_state_io[3] * dt;
+                feed_diag_io[2] += u_eff * u_eff * dt;
                 if (sat1 || c->last_u_sat) feed_diag_io[3] += dt;
+                if (c->f_check_valve && feed_state_io[1] <= 1e-12) feed_diag_io[4] += dt;
+                double m_rat = (c->M_c > 0.0) ? (feed_state_io[1] / c->M_c) : 0.0;
+                if (m_rat > feed_diag_io[5]) feed_diag_io[5] = m_rat;
             }
         }
-        for (int ic = 0; ic < nc; ic++) {
-            cav_Pc[ic] += 0.5 * dt * (c->dPc1[ic] + c->dPc2[ic]);
-            cav_qt[ic] += 0.5 * dt * (c->dqt1[ic] + c->dqt2[ic]);
+        if (nc > 0 && cav_Pc != NULL && cav_qt != NULL) {
+            for (int ic = 0; ic < nc; ic++) {
+                cav_Pc[ic] += 0.5 * dt * (c->dPc1[ic] + c->dPc2[ic]);
+                cav_qt[ic] += 0.5 * dt * (c->dqt1[ic] + c->dqt2[ic]);
+            }
         }
         if (c->track_open_budget && cum_open_flux_io != NULL) {
             cum_open_flux_io[0] += 0.5 * dt * (bf1[0] + bf2[0]);
