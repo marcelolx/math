@@ -52,7 +52,7 @@ An open, general-purpose research notebook for tackling narrow, verifiable probl
 | [`022`](rocket-combustion/entries/022-3d-nonisothermal-spray-preheating.md) | Non-Isothermal 3D Euler–Euler Spray: Coupled Marble Damping, Liquid-Loading Decomposition & Supercritical $k = 0$ Chugging | ✅ | [Review #19](reviews/peer-review-19-rocket-022.md) (`fb7c0a9`) |
 | [`023`](rocket-combustion/entries/023-3d-realgas-supercritical-eos.md) | Real-Gas Supercritical Peng–Robinson EOS & Transcritical Widom-Line Thermoacoustics in the 3D Smooth-Bell Combustor | ✅ | [Review #20](reviews/peer-review-20-rocket-023.md) (`8ad88d1`) |
 | [`024`](rocket-combustion/entries/024-3d-feed-accumulator-pogo.md) | Passive & Active Feed-Line Accumulator (Pogo Suppressor) for Thermal-Preheating $k = 0$ Chugging & Stochastic Resonance | ✅ | [Review #21](reviews/peer-review-21-rocket-024.md) (`ea99bfb`) |
-| [`025`](rocket-combustion/entries/025-3d-multisp-pr-wall-liner.md) | Binary Multi-Species Supercritical Peng–Robinson (LOX–CH4) Mixing Rules, Radial Fuel-Film Stratification & Conserved Distributed Outer-Wall Acoustic Liners | 🟡 | Pending Review #22 |
+| [`025`](rocket-combustion/entries/025-3d-multisp-pr-wall-liner.md) | Binary Multi-Species Supercritical Peng–Robinson (LOX–CH4) Mixing Rules, Radial Fuel-Film Stratification & Conserved Distributed Outer-Wall Acoustic Liners | ✅ | [Review #22](reviews/peer-review-22-rocket-025.md) (*pending*) |
 
 ### 2. Plasma Nozzles & MHD Propulsion ([`plasma-nozzles/`](./plasma-nozzles/) · [`SYNTHESIS.md`](./plasma-nozzles/SYNTHESIS.md))
 

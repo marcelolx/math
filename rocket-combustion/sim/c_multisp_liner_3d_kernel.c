@@ -85,6 +85,8 @@ typedef struct {
     double M0[3][3], M1[3][3], M2[3][3]; /* precomputed symmetric mixing matrices */
     double b_max_mass;  /* max_i(b_mol[i] / M[i]) for fast clamp guard */
     double T_alpha_lim; /* min_i Tc_i * (1 + 1/kap_i)^2 */
+    double Tc_env_max;  /* Heidemann-Khalil true mixture critical T bound */
+    double pc_env_max;  /* Heidemann-Khalil true mixture critical p bound */
     double nu1, nu2;    /* mass stoichiometric fractions (0.20, 0.80) */
 } MultiPREOS;
 
@@ -106,12 +108,18 @@ static inline void mspr_init_eos(
     eos->nu2 = nu2;
     eos->T_alpha_lim = 1e30;
     eos->b_max_mass = 0.0;
+    eos->Tc_env_max = 0.0;
+    eos->pc_env_max = 0.0;
     for (int i = 0; i < 3; i++) {
         eos->M[i] = M[i];
         eos->inv_M[i] = 1.0 / M[i];
         eos->cv_ig[i] = cv_ig[i];
         eos->Tc[i] = Tc[i];
         eos->pc[i] = pc[i];
+        if (!is_ideal) {
+            if (Tc[i] > eos->Tc_env_max) eos->Tc_env_max = Tc[i];
+            if (pc[i] > eos->pc_env_max) eos->pc_env_max = pc[i];
+        }
         if (is_ideal) {
             eos->kap[i] = 0.0;
             eos->ac_mol[i] = 0.0;
@@ -381,8 +389,8 @@ static inline void mspr_p_T_c_from_rho_e(
 
     if (diag) {
         if (dp_dr <= 0.0) diag[0]++;
-        double Tc_mix = mp.X[0] * eos->Tc[0] + mp.X[1] * eos->Tc[1] + mp.X[2] * eos->Tc[2];
-        double pc_mix = mp.X[0] * eos->pc[0] + mp.X[1] * eos->pc[1] + mp.X[2] * eos->pc[2];
+        double Tc_mix = dmax(mp.X[0] * eos->Tc[0] + mp.X[1] * eos->Tc[1] + mp.X[2] * eos->Tc[2], eos->Tc_env_max);
+        double pc_mix = dmax(mp.X[0] * eos->pc[0] + mp.X[1] * eos->pc[1] + mp.X[2] * eos->pc[2], eos->pc_env_max);
         if (T < Tc_mix && p_v < pc_mix) diag[1]++;
         if (p_v < 1e-10) diag[2]++;
         if (c2 < 1e-8) diag[3]++;
@@ -720,6 +728,7 @@ typedef struct {
     double *Q1, *R0, *R1;
     double *L1, *dL0, *dL1;  /* 5 * nx * nth */
     long long diag_counts[6]; /* [0]=spinodal, [1]=subcrit, [2]=p_clamp, [3]=c2_clamp, [4]=T_clamp, [5]=alpha_neg */
+    long long cfl_guard_hits; /* in-block CFL clamps when fixed_dt > 0 */
 } MultiLinerCtx;
 
 static inline size_t IDX3(int i, int j, int k, int nr, int nth) {
@@ -853,11 +862,22 @@ void ms_free_ctx(MultiLinerCtx *c) {
 void ms_reset_diag_c(MultiLinerCtx *c) {
     if (!c) return;
     for (int i = 0; i < 6; i++) c->diag_counts[i] = 0;
+    c->cfl_guard_hits = 0;
 }
 
 void ms_get_diag_c(const MultiLinerCtx *c, long long out_6[6]) {
     if (!c || !out_6) return;
     for (int i = 0; i < 6; i++) out_6[i] = c->diag_counts[i];
+}
+
+long long ms_get_cfl_hits_c(const MultiLinerCtx *c) {
+    return c ? c->cfl_guard_hits : 0;
+}
+
+void ms_set_crit_envelope_c(MultiLinerCtx *c, double Tc_env_max, double pc_env_max) {
+    if (!c) return;
+    c->eos.Tc_env_max = Tc_env_max;
+    c->eos.pc_env_max = pc_env_max;
 }
 
 /* =========================================================================
@@ -1028,7 +1048,7 @@ void ms_compute_rhs_c(
     }
 
     /* 3. Axial MUSCL + Multi-Species Real-Gas HLLC */
-    double fm_net = 0.0, fE_net = 0.0;
+    double fm_net = 0.0, fE_net = 0.0, fLz_liner = 0.0;
     const double *dx_c = c->dx_c, *dx_f = c->dx_f;
     const double Qc_inv_nu1 = c->Q_c / eos->nu1;
     for (int f = 0; f <= nx; f++) {
@@ -1199,9 +1219,18 @@ void ms_compute_rhs_c(
                     eos, Feg, c->diag_counts
                 );
                 if (is_liner_wall) {
-                    /* Use exact permeable-wall Riemann normal momentum flux p* + mdot*v_w;
-                     * mass, energy & species exchange are applied conservatively in Section 7. */
-                    Feg[0] = 0.0; Feg[2] = 0.0; Feg[3] = 0.0; Feg[4] = 0.0; Feg[5] = 0.0; Feg[6] = 0.0;
+                    /* Use exact permeable-wall Riemann normal momentum flux p* + mdot*v_w.
+                     * Zero tangential/swirl momentum ONLY for inflow into chamber (Feg[0] < 0);
+                     * on outflow (Feg[0] >= 0), departing mass carries its tangential and
+                     * angular momentum out of the chamber into the liner baffles (m1).
+                     * Mass, energy & species exchange are applied conservatively in Section 7. */
+                    if (Feg[0] < 0.0) {
+                        Feg[2] = 0.0;
+                        Feg[3] = 0.0;
+                    } else if (c->track_open_budget) {
+                        fLz_liner += Sm_f * ref_f * Feg[3];
+                    }
+                    Feg[0] = 0.0; Feg[4] = 0.0; Feg[5] = 0.0; Feg[6] = 0.0;
                 }
                 double Fq[NVAR];
                 Fq[0] = Sm_f * Feg[0];
@@ -1738,6 +1767,7 @@ void ms_compute_rhs_c(
     if (c->track_open_budget && b_flux_out != NULL) {
         b_flux_out[0] = fm_net;
         b_flux_out[1] = fE_net + VFx_e_in_out;
+        b_flux_out[2] = fLz_liner;
     }
 }
 
@@ -1975,6 +2005,13 @@ int ms_advance_block_c(
         double dt;
         if (fixed_dt > 0.0) {
             dt = dmin(fixed_dt, t_target - t);
+            if ((steps & 7) == 0) {
+                double max_inv = ms_max_inv_dt_c(c, Q, use_lin ? L_state : NULL);
+                if (dt * max_inv > 1.05) {
+                    c->cfl_guard_hits++;
+                    dt = dmin(1.0 / dmax(max_inv, 1e-12), t_target - t);
+                }
+            }
         } else {
             double max_inv = ms_max_inv_dt_c(c, Q, use_lin ? L_state : NULL);
             dt = dmin(dmin(1.0 / dmax(max_inv, 1e-12), dt_cap), t_target - t);
@@ -1992,7 +2029,7 @@ int ms_advance_block_c(
             dW_idx++;
         }
 
-        double bf0[2] = {0.0, 0.0}, bf1[2] = {0.0, 0.0};
+        double bf0[3] = {0.0, 0.0, 0.0}, bf1[3] = {0.0, 0.0, 0.0};
         ms_compute_rhs_c(
             c, Q, use_cav ? cav_Pc : NULL, use_cav ? cav_qt : NULL, m_inj,
             use_lin ? L_state : NULL, q_noise_ptr,
@@ -2031,6 +2068,7 @@ int ms_advance_block_c(
         if (c->track_open_budget && cum_open_flux_io != NULL) {
             cum_open_flux_io[0] += hdt * (bf0[0] + bf1[0]);
             cum_open_flux_io[1] += hdt * (bf0[1] + bf1[1]);
+            cum_open_flux_io[2] += hdt * (bf0[2] + bf1[2]);
         }
         t += dt;
         steps++;

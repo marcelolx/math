@@ -58,6 +58,7 @@ import numpy as np
 from scipy.optimize import least_squares
 from scipy.signal import hilbert
 from scipy.special import j0, j1, jnp_zeros, jv
+from scipy.stats import linregress, ttest_rel, wilcoxon
 
 SIM_DIR = Path(__file__).resolve().parent
 RES_DIR = SIM_DIR.parent / "results"
@@ -89,6 +90,7 @@ from c_multisp_liner_3d_wrapper import (
     mspr_props_from_rho_T_np,
     mspr_rho_from_p_T_scalar,
     mspr_T_e_c_from_rho_p_np,
+    mspr_true_critical_envelope,
     solve_cylindrical_liner_roots,
 )
 
@@ -332,8 +334,11 @@ def compute_rhs_multisp_numpy(
         Feg = _hllc_7var_mspr_np(qL[0], vnL, vt1L, qL[3], qL[4], qL[5], qL[6],
                                  qR[0], vnR, vt1R, qR[3], qR[4], qR[5], qR[6], eos)
         if jf == nr and np.any(is_lin_mask):
-            for vv_z in (0, 2, 3, 4, 5, 6):
+            inflow_lin = is_lin_mask & (Feg[0] < 0.0)
+            for vv_z in (0, 4, 5, 6):
                 Feg[vv_z] = np.where(is_lin_mask, 0.0, Feg[vv_z])
+            for vv_t in (2, 3):
+                Feg[vv_t] = np.where(inflow_lin, 0.0, Feg[vv_t])
         Fq = [Sm_f * Feg[0], Sm_f * (nxe_f * Feg[1] - nre_f * Feg[2]),
               Sm_f * (nre_f * Feg[1] + nxe_f * Feg[2]), Sm_f * ref_f * Feg[3],
               Sm_f * Feg[4], Sm_f * Feg[5], Sm_f * Feg[6]]
@@ -708,7 +713,8 @@ def _build_cavities(g: dict, cav_spec: list[dict]):
         sec_clip = bool(sp.get("sector_clip", True)); nl = bool(sp.get("nonlinear", True))
         Vk = beta * V_ch / nc
         A_tot = float(np.sum(dA))
-        r_nl = (0.5 / ((sig_o * A_tot / nc) ** 2)) if nl else 0.0
+        cd_coeff = float(sp.get("cd_coeff", 0.5))
+        r_nl = (cd_coeff / ((sig_o * A_tot / nc) ** 2)) if nl else 0.0
         for ic in range(nc):
             th_c = (ic + 0.5) * (2.0 * np.pi / nc)
             W = np.zeros((nr, nth), dtype=np.float64)
@@ -793,14 +799,16 @@ def relax_axi_base(
     Arxn: float = ARXN_DEF, theta_a: float = THETA_A_DEF, n_rxn: float = 0.0,
     T_in0: float = T_IN_DEF, M_c: float = M_C_DEF, Re: float = RE_DEF,
     limiter: str = "van_albada", single_component: bool = False,
+    tc_prod: float = 0.36, pc_prod_ratio: float = 0.95,
     t_max: float = 1400.0, rhs_tol: float = 1e-9, x_stretch: float = 1.35,
     use_hdiff: bool = True,
 ) -> dict:
     payload = dict(
         nx=nx, nr=nr, pr_o2=pr_o2, kij12=kij12, dY_film=dY_film,
         Arxn=Arxn, theta_a=theta_a, n_rxn=n_rxn, T_in0=T_in0, M_c=M_c, Re=Re,
-        limiter=limiter, single_component=single_component, t_max=t_max,
-        rhs_tol=rhs_tol, x_stretch=x_stretch, use_hdiff=use_hdiff,
+        limiter=limiter, single_component=single_component,
+        tc_prod=tc_prod, pc_prod_ratio=pc_prod_ratio,
+        t_max=t_max, rhs_tol=rhs_tol, x_stretch=x_stretch, use_hdiff=use_hdiff,
     )
     cp = _cache_key("base", payload)
     if cp.exists():
@@ -808,7 +816,10 @@ def relax_axi_base(
             return pickle.load(f)
 
     load_c_multisp_lib()
-    eos = make_methalox_eos(pr_o2=pr_o2, kij12=kij12, single_component=single_component)
+    eos = make_methalox_eos(
+        pr_o2=pr_o2, kij12=kij12, tc_prod=tc_prod, pc_prod_ratio=pc_prod_ratio,
+        single_component=single_component,
+    )
     g = e19.build_3d_geom(nx, nr, 1, mode="bell_smooth", x_stretch=x_stretch)
     r_in = g["r_bar"][0, :, 0]; dA_in = g["dA_in"][:, 0]
     if Arxn > 0.0:
@@ -859,6 +870,20 @@ def relax_axi_base(
         t, rhs = ker.relax_axi_block(Q, t, min(t_max, t + 25.0), dt_cap=0.04, rhs_tol=rhs_tol)
         if rhs < rhs_tol:
             break
+    # Measure axisymmetric oscillation amplitude over [t, t+10] when base does not converge
+    base_osc_pct = 0.0
+    if rhs >= 1e-6:
+        Q_probe = Q.copy()
+        t_pr = t
+        p_probe = []
+        for _ in range(50):
+            t_pr, _ = ker.relax_axi_block(Q_probe, t_pr, t_pr + 0.20, dt_cap=0.04, rhs_tol=0.0)
+            r_p = Q_probe[0, :, :, 0] / V[:, :, 0]
+            u_p = Q_probe[1, :, :, 0] / Q_probe[0, :, :, 0]; v_p = Q_probe[2, :, :, 0] / Q_probe[0, :, :, 0]
+            e_p = Q_probe[4, :, :, 0] / Q_probe[0, :, :, 0] - 0.5 * (u_p**2 + v_p**2)
+            p_p, _, _ = mspr_p_T_c_from_rho_e_np(r_p, e_p, Q_probe[5, :, :, 0] / Q_probe[0, :, :, 0], Q_probe[6, :, :, 0] / Q_probe[0, :, :, 0], eos)
+            p_probe.append(float(p_p[min(6, nx - 1), -1]))
+        base_osc_pct = 0.5 * (max(p_probe) - min(p_probe)) / P_BAR * 100.0
     diag = ker.get_diag(); ker.close()
 
     rho_f = Q[0, :, :, 0] / V[:, :, 0]
@@ -883,7 +908,8 @@ def relax_axi_base(
         M_c=float(M_c), Re=float(Re), limiter=limiter, x_stretch=float(x_stretch),
         use_hdiff=bool(use_hdiff), nx=nx, nr=nr, dY_film=float(dY_film),
         pr_o2=pr_o2, kij12=float(kij12), single_component=bool(single_component),
-        rhs_final=float(rhs), t_relax=float(t), diag=diag, x_f=x_f,
+        rhs_final=float(rhs), t_relax=float(t), base_osc_pct=float(base_osc_pct),
+        diag=diag, x_f=x_f,
         p_face_base=p_face_base,
         T_core=float(T_f[ch_post, 0].mean()), T_wall=float(T_f[ch_post, -1].mean()),
         c_core=float(c_f[ch_post, 0].mean()), c_wall=float(c_f[ch_post, -1].mean()),
@@ -907,7 +933,7 @@ def simulate_3d_multisp_raw(
     feed_psi: float | None = None, feed_tau: float = 0.35, feed_nl: bool = True,
     liner_spec: dict | None = None,
     noise_sigma: float = 0.0, noise_seed: int = 11, noise_t_off: float = 1e9,
-    dW_override: np.ndarray | None = None,
+    dW_override: np.ndarray | None = None, dW_tag: str | None = None,
     limiter: str = "van_albada", use_hdiff: bool = True,
     track_open_budget: bool = False, check_cons: bool = False,
     T_uniform: float = 0.50, Y_uniform: tuple[float, float] = (NU1_DEF, NU2_DEF),
@@ -922,19 +948,19 @@ def simulate_3d_multisp_raw(
         Re = base["Re"]
     assert eos is not None
 
-    use_cache = (dW_override is None)
+    use_cache = (dW_override is None) or (dW_tag is not None)
     if use_cache:
         payload = dict(
             base_id=(base["nx"], base["nr"], base["pr_o2"], base["kij12"], base["dY_film"],
                      base["Arxn"], base["n_rxn"], base["limiter"], base["single_component"],
-                     round(base["rhs_final"], 14)) if base is not None else None,
+                     base["use_hdiff"], round(base["rhs_final"], 14)) if base is not None else None,
             nx=nx, nr=nr, nth=nth, mode=mode, x_stretch=x_stretch,
-            eos_id=(eos["is_ideal"], eos["pr_o2"], float(eos["K"][0, 1]), float(eos["M"][0])),
+            eos_id=(eos["is_ideal"], eos["pr_o2"], float(eos["K"][0, 1]), float(eos["M"][0]), float(eos["Tc"][2])),
             init_type=init_type, A0=A0, t_end=t_end, dt_samp=dt_samp, cfl=cfl, fixed_dt=fixed_dt,
             outer_wall_noslip=outer_wall_noslip, n_baffles=n_baffles, baffle_noslip=baffle_noslip,
             cav_spec=cav_spec, feed_psi=feed_psi, feed_tau=feed_tau, feed_nl=feed_nl,
             liner_spec=liner_spec, noise_sigma=noise_sigma, noise_seed=noise_seed,
-            noise_t_off=noise_t_off, limiter=limiter, use_hdiff=use_hdiff,
+            noise_t_off=noise_t_off, dW_tag=dW_tag, limiter=limiter, use_hdiff=use_hdiff,
             track_open_budget=track_open_budget, check_cons=check_cons,
             T_uniform=T_uniform, Y_uniform=Y_uniform, Re=Re,
         )
@@ -998,6 +1024,11 @@ def simulate_3d_multisp_raw(
             dw_p = (A0 * P_BAR / (r0 * c0)) * (j1(S11 * r_n) / np.maximum(S11 * r_n, 1e-6)) * np.cos(th) * ch_w
         elif init_type == "mode_1R":
             dp = A0 * P_BAR * j0(S02 * r_n) * np.ones_like(th) * ch_w
+        elif init_type == "mode_2T":
+            dp = A0 * P_BAR * jv(2, S21 * r_n) * np.cos(2.0 * th) * ch_w
+        elif init_type == "mode_1T1L":
+            L_dom = float(g["L_tot"]) if mode in ("closed", "quiescent") else L_A
+            dp = A0 * P_BAR * j1(S11 * r_n) * np.cos(th) * np.cos(np.pi * g["xc"][:, None, None] / L_dom) * ch_w
         elif init_type == "bulk_k0":
             dp = A0 * P_BAR * ch_w
         elif init_type == "mode_1L":
@@ -1062,7 +1093,7 @@ def simulate_3d_multisp_raw(
 
     init_cons = ker.invariants(Q, L_state)
     max_cons_err = np.zeros(4, dtype=np.float64)
-    cum_open_flux = np.zeros(2, dtype=np.float64)
+    cum_open_flux = np.zeros(3, dtype=np.float64)
 
     # Precompute orthonormal modal projection weights on chamber volume
     V_ch_arr = V * ch_w
@@ -1072,7 +1103,15 @@ def simulate_3d_multisp_raw(
     n1T = float(np.sum((j1_r * c1) ** 2 * V_ch_arr))
     n2T = float(np.sum((j2_r * c2) ** 2 * V_ch_arr))
     n1R = float(np.sum((j0_r ** 2) * V_ch_arr)) * nth  # exact * nth!
+    # Orthonormal 1L axial shape phi_1L(x) orthogonal to 1 under chamber volume * j1^2 (for 1T vs 1T1L separation, C2)
+    L_ax = float(g["L_tot"]) if mode in ("closed", "quiescent") else L_A
+    phi_raw = np.cos(np.pi * g["xc"][:, None, None] / L_ax)
+    w_j1 = (j1_r * c1) ** 2 * V_ch_arr
+    phi_1L = phi_raw - float(np.sum(phi_raw * w_j1) / max(float(np.sum(w_j1)), 1e-30))
+    n1T1L = float(np.sum((j1_r * c1 * phi_1L) ** 2 * V_ch_arr))
     p_ref_mean = float(np.sum(p0 * V_ch_arr) / V_ch_tot)
+    # 1T azimuthal projection factor (2 / nth for nth >= 4)
+    inv_nth2 = (2.0 / nth) if nth >= 4 else 0.0
 
     # Persistent block-size-independent Brownian RNG cursor
     rng = np.random.default_rng(noise_seed)
@@ -1081,10 +1120,10 @@ def simulate_3d_multisp_raw(
     dt_est = 1.0 / max(ker.max_inv_dt(Q, L_state), 1e-6)
 
     t = 0.0; m_inj = M_c; total_steps = 0
-    ts, a1c, a1s, a2c, a2s, a1R, k0_tr, rms_tr, pmax_tr, Tmax_tr, qL_rms_tr = (
-        [], [], [], [], [], [], [], [], [], [], []
+    ts, a1c, a1s, a1L_c, a1L_s, a2c, a2s, a1R, k0_tr, rms_tr, pmax_tr, Tmax_tr, qL_rms_tr = (
+        [], [], [], [], [], [], [], [], [], [], [], [], []
     )
-    ray_int_tr, ac_en_tr = [], []
+    ray_int_tr, ac_en_tr, ac_epot_tr, ac_ekin_tr = [], [], [], []
 
     def _record(t_now: float):
         rt = Q[0] / V
@@ -1096,6 +1135,8 @@ def simulate_3d_multisp_raw(
         ts.append(t_now)
         a1c.append(float(np.sum(dp_ * j1_r * c1 * V_ch_arr) / n1T) / P_BAR)
         a1s.append(float(np.sum(dp_ * j1_r * s1 * V_ch_arr) / n1T) / P_BAR)
+        a1L_c.append(float(np.sum(dp_ * j1_r * c1 * phi_1L * V_ch_arr) / max(n1T1L, 1e-30)) / P_BAR)
+        a1L_s.append(float(np.sum(dp_ * j1_r * s1 * phi_1L * V_ch_arr) / max(n1T1L, 1e-30)) / P_BAR)
         a2c.append(float(np.sum(dp_ * j2_r * c2 * V_ch_arr) / n2T) / P_BAR)
         a2s.append(float(np.sum(dp_ * j2_r * s2 * V_ch_arr) / n2T) / P_BAR)
         a1R.append(float(np.sum(dp_ * j0_r * V_ch_arr) / n1R) / P_BAR)
@@ -1108,19 +1149,33 @@ def simulate_3d_multisp_raw(
             qL_rms_tr.append(float(np.sqrt(np.mean(L_state[4, m_l, :] ** 2))) if np.any(m_l) else 0.0)
         else:
             qL_rms_tr.append(0.0)
-        # Direct 3D Rayleigh integral & acoustic potential energy (for linear driving audit)
-        if Arxn > 0.0 and A0 <= 1e-3 and init_type in ("spin_1T", "stand_1T"):
+        # Direct 3D 1T-projected Rayleigh driving rate normalized by TOTAL 1T acoustic energy E_pot + E_kin (m2)
+        if Arxn > 0.0 and A0 <= 1e-3 and init_type in ("spin_1T", "stand_1T") and inv_nth2 > 0.0:
             s1_ = y1t / NU1_DEF; s2_ = y2t / NU2_DEF
             R_hm_ = (2.0 * s1_ * s2_) / (s1_ + s2_ + 1e-12)
             T_cl = np.maximum(Tt, 0.05)
             w_r = Arxn * rt * R_hm_ * ((pt / P_BAR) ** n_rxn) * np.exp(np.clip(-theta_a * (T_B / T_cl - 1.0), -40.0, 12.0))
-            # Azimuthally fluctuating part (subtract theta-mean so axisymmetric base cancels exactly!)
-            dp_ac = pt - np.mean(pt, axis=2, keepdims=True)
-            dq_ac = Q_c * (w_r - np.mean(w_r, axis=2, keepdims=True))
-            # Exact Gruneisen factor gamma_G = (dp/de)_rho / rho = dp_dT / (rho * cv)
-            pr_t = mspr_props_from_rho_T_np(rt, Tt, y1t, y2t, eos)
-            ray_int_tr.append(float(np.sum(pr_t["gam_gru"] * dp_ac * dq_ac * V_ch_arr / (rt * ct**2))))
-            ac_en_tr.append(float(np.sum(0.5 * (dp_ac**2) * V_ch_arr / (rt * ct**2))))
+            q_dot = Q_c * w_r
+            def _proj_m1(arr):
+                ac_ = inv_nth2 * np.sum(arr * c1, axis=2, keepdims=True)
+                as_ = inv_nth2 * np.sum(arr * s1, axis=2, keepdims=True)
+                return ac_ * c1 + as_ * s1
+            dp_1T = _proj_m1(pt)
+            dq_1T = _proj_m1(q_dot)
+            du_1T = _proj_m1(ut); dv_1T = _proj_m1(vt); dw_1T = _proj_m1(wt)
+            # Axisymmetric base-state background rho_0, c_0, gam_gru_0
+            r_bg = np.mean(rt, axis=2, keepdims=True)
+            T_bg = np.mean(Tt, axis=2, keepdims=True)
+            y1_bg = np.mean(y1t, axis=2, keepdims=True)
+            y2_bg = np.mean(y2t, axis=2, keepdims=True)
+            pr_bg = mspr_props_from_rho_T_np(r_bg, T_bg, y1_bg, y2_bg, eos)
+            c_bg2 = pr_bg["c"] ** 2
+            ray_int_tr.append(float(np.sum(pr_bg["gam_gru"] * dp_1T * dq_1T * V_ch_arr / (r_bg * c_bg2))))
+            epot = float(np.sum(0.5 * (dp_1T ** 2) * V_ch_arr / (r_bg * c_bg2)))
+            ekin = float(np.sum(0.5 * r_bg * (du_1T ** 2 + dv_1T ** 2 + dw_1T ** 2) * V_ch_arr))
+            ac_epot_tr.append(epot)
+            ac_ekin_tr.append(ekin)
+            ac_en_tr.append(epot + ekin)
 
     _record(0.0)
     dW_ptr = 0
@@ -1136,17 +1191,14 @@ def simulate_3d_multisp_raw(
             )
             total_steps += st
         elif noise_sigma > 0.0:
-            est_steps = max(64, int(np.ceil((t_next - t) / max(dt_est * 0.6, 1e-6))) + 32)
-            if xi_pos + est_steps > xi_buf.shape[0]:
-                add_n = max(4096, est_steps * 2)
-                rem = xi_buf[xi_pos:]
-                xi_buf = np.vstack([rem, rng.standard_normal((add_n, 6))]) if rem.shape[0] > 0 else rng.standard_normal((add_n, 6))
-                xi_pos = 0
-            # Scale dW per step with exact sqrt(dt): use fixed_dt if set, else step-by-step adaptive?
-            # Wait: for exact Brownian scaling under adaptive dt, sample fixed small dt or step-matched sqrt(dt)!
-            dt_step = fixed_dt if fixed_dt > 0.0 else min(dt_est * 0.90, 0.0012)
-            n_sub = max(1, int(np.ceil((t_next - t) / dt_step)))
-            dt_use = (t_next - t) / n_sub
+            # Strict CRN (M6): when fixed_dt > 0, use exact config-independent step count & dt_use
+            if fixed_dt > 0.0:
+                n_sub = max(1, int(round((t_next - t) / fixed_dt)))
+                dt_use = (t_next - t) / n_sub
+            else:
+                dt_step = min(dt_est * 0.90, 0.0012)
+                n_sub = max(1, int(np.ceil((t_next - t) / dt_step)))
+                dt_use = (t_next - t) / n_sub
             if xi_pos + n_sub > xi_buf.shape[0]:
                 add_n = max(4096, n_sub * 2)
                 rem = xi_buf[xi_pos:]
@@ -1161,7 +1213,8 @@ def simulate_3d_multisp_raw(
                 cum_open_flux=cum_open_flux if track_open_budget else None,
             )
             total_steps += st
-            dt_est = 1.0 / max(ker.max_inv_dt(Q, L_state), 1e-6)
+            if fixed_dt <= 0.0:
+                dt_est = 1.0 / max(ker.max_inv_dt(Q, L_state), 1e-6)
         else:
             t, m_inj, st, _ = ker.advance_block(
                 Q, cav_Pc, cav_qt, m_inj, L_state, t, t_next,
@@ -1174,21 +1227,29 @@ def simulate_3d_multisp_raw(
 
     end_cons = ker.invariants(Q, L_state)
     diag = ker.get_diag()
+    cfl_guard_hits = ker.get_cfl_hits()
     ker.close()
 
     open_budget = None
     if track_open_budget:
         dM = float(end_cons[0] - init_cons[0])
+        dLz = float(end_cons[1] - init_cons[1])
         dE = float(end_cons[2] - init_cons[2])
         open_budget = dict(
             mass_rel_err=abs(dM - float(cum_open_flux[0])) / max(abs(float(init_cons[0])), 1e-12),
             energy_rel_err=abs(dE - float(cum_open_flux[1])) / max(abs(float(init_cons[2])), 1e-12),
+            Lz_init=float(init_cons[1]),
+            Lz_end=float(end_cons[1]),
+            Lz_liner_departed=float(cum_open_flux[2]),
+            Lz_balance_rel_err=abs(dLz + float(cum_open_flux[2])) / max(abs(float(init_cons[1])), 1e-12),
         )
 
     out = dict(
         t=np.array(ts, dtype=np.float64),
         a1c=np.array(a1c, dtype=np.float64),
         a1s=np.array(a1s, dtype=np.float64),
+        a1L_c=np.array(a1L_c, dtype=np.float64),
+        a1L_s=np.array(a1L_s, dtype=np.float64),
         a2c=np.array(a2c, dtype=np.float64),
         a2s=np.array(a2s, dtype=np.float64),
         a1R=np.array(a1R, dtype=np.float64),
@@ -1199,7 +1260,10 @@ def simulate_3d_multisp_raw(
         qL_rms=np.array(qL_rms_tr, dtype=np.float64),
         ray_int=np.array(ray_int_tr, dtype=np.float64),
         ac_en=np.array(ac_en_tr, dtype=np.float64),
+        ac_epot=np.array(ac_epot_tr, dtype=np.float64),
+        ac_ekin=np.array(ac_ekin_tr, dtype=np.float64),
         steps=int(total_steps),
+        cfl_guard_hits=int(cfl_guard_hits),
         diag=diag,
         max_cons_err=max_cons_err.tolist() if check_cons else None,
         open_budget=open_budget,
@@ -1268,6 +1332,7 @@ def fit_matrix_pencil(
     U, svals, Vt = np.linalg.svd(H, full_matrices=False)
 
     best = None
+    first_1pair = None
     for npairs in range(1, max_pairs + 1):
         M = min(2 * npairs, len(svals) - 1)
         if M < 2:
@@ -1280,7 +1345,7 @@ def fit_matrix_pencil(
         except Exception:
             continue
         poles = np.log(eigs + 0j) / dt
-        cand = [(float(p.real), float(p.imag)) for p in poles if w_min <= p.imag <= w_max and abs(p.real) < 3.0]
+        cand = [(float(p.real), float(p.imag)) for p in poles if (w_min + 2e-3) <= p.imag <= (w_max - 2e-3) and abs(p.real) < 3.0]
         if not cand:
             continue
         cand.sort(key=lambda x: -x[0])
@@ -1315,6 +1380,10 @@ def fit_matrix_pencil(
             ps_opt = [(float(res.x[2 * i]), float(res.x[2 * i + 1])) for i in range(len(cand))]
         except Exception:
             ps_opt = cand
+        # Reject any pole pinned within 1e-3 of w_min or w_max bounds (m3)
+        if any(w <= w_min + 1e-3 or w >= w_max - 1e-3 for _, w in ps_opt):
+            if npairs > 1:
+                continue
         yhat, coeffs = _fit_amps(ps_opt)
         ss_res = float(np.sum((yy - yhat) ** 2))
         ss_tot = float(np.sum((yy - np.mean(yy)) ** 2))
@@ -1331,6 +1400,8 @@ def fit_matrix_pencil(
             alpha=sig_br[0]["alpha"], omega=sig_br[0]["omega"],
             r2=r2, n_pairs=len(sig_br), branches=sig_br,
         )
+        if npairs == 1:
+            first_1pair = rec
         # Model selection: accept extra pair only if it cuts residual error by >= 2x (and r2 < 0.9995)
         if best is None:
             best = rec
@@ -1339,7 +1410,11 @@ def fit_matrix_pencil(
             new_err = max(1.0 - rec["r2"], 1e-12)
             if prev_err > 5e-4 and new_err < 0.45 * prev_err:
                 best = rec
-    return best if best is not None else dict(alpha=0.0, omega=0.0, r2=0.0, n_pairs=0, branches=[])
+    if best is None:
+        return dict(alpha=0.0, omega=0.0, r2=0.0, n_pairs=0, branches=[], alpha_1pair=0.0, omega_1pair=0.0)
+    best["alpha_1pair"] = first_1pair["alpha"] if first_1pair is not None else best["alpha"]
+    best["omega_1pair"] = first_1pair["omega"] if first_1pair is not None else best["omega"]
+    return best
 
 
 def extract_linear_metrics(tr: dict, mode_key: str, t_lo: float, t_hi: float, max_pairs: int = 2) -> dict:
@@ -1347,6 +1422,12 @@ def extract_linear_metrics(tr: dict, mode_key: str, t_lo: float, t_hi: float, ma
     if mode_key == "1T":
         y = tr["a1c"]
         w_lo, w_hi = 0.8, 3.5
+    elif mode_key == "1T1L":
+        y = tr["a1L_c"]
+        w_lo, w_hi = 1.2, 4.0
+    elif mode_key == "2T":
+        y = tr["a2c"]
+        w_lo, w_hi = 1.5, 5.5
     elif mode_key == "1R":
         y = tr["a1R"]
         w_lo, w_hi = 2.0, 6.5
@@ -1356,17 +1437,71 @@ def extract_linear_metrics(tr: dict, mode_key: str, t_lo: float, t_hi: float, ma
     else:
         raise ValueError(mode_key)
     mp = fit_matrix_pencil(t, y, t_lo, t_hi, max_pairs=max_pairs, w_min=w_lo, w_max=w_hi, remove_mean=(mode_key == "k0"))
-    # Direct 3D linear Rayleigh driving rate alpha_Ray = <Ray_int> / (2 * <E_ac>)
+    # Direct 3D 1T-projected Rayleigh driving rate normalized by TOTAL 1T acoustic energy E_pot + E_kin (m2)
     alpha_ray = None
+    epot_frac = None
     if len(tr["ray_int"]) == len(t) and len(t) > 5:
         msk = (t >= t_lo) & (t <= t_hi)
         e_m = float(np.mean(tr["ac_en"][msk]))
         if e_m > 1e-24:
             alpha_ray = float(np.mean(tr["ray_int"][msk]) / (2.0 * e_m))
-    return dict(
+            epot_frac = float(np.mean(tr["ac_epot"][msk]) / e_m)
+    out = dict(
         alpha=mp["alpha"], omega=mp["omega"], r2=mp["r2"],
         n_pairs=mp["n_pairs"], branches=mp["branches"],
-        alpha_ray=alpha_ray, diag=tr["diag"], steps=tr["steps"],
+        alpha_1pair=mp["alpha_1pair"], omega_1pair=mp["omega_1pair"],
+        alpha_ray=alpha_ray, epot_frac=epot_frac,
+        diag=tr["diag"], steps=tr["steps"],
+    )
+    # Multi-window & orthonormal 1T vs 1T1L branch decomposition for long-horizon t >= 35 runs (C2)
+    if mode_key == "1T" and float(t[-1]) >= 35.0:
+        win_fits = {}
+        for wlbl, wl, wh in [("w04_20", 4.0, 20.0), ("w12_32", 12.0, 32.0), ("w18_39", 18.0, min(39.0, float(t[-1]) - 0.5))]:
+            if wh - wl >= 6.0:
+                wf = fit_matrix_pencil(t, tr["a1c"], wl, wh, max_pairs=3, w_min=0.9, w_max=3.2)
+                win_fits[wlbl] = dict(alpha=wf["alpha"], omega=wf["omega"], r2=wf["r2"],
+                                      n_pairs=wf["n_pairs"], branches=wf["branches"])
+        # Dedicated orthonormal 1T1L (cos(pi*x/L_A)) fit on mid-late window [10, 39]
+        mp_1T1L = fit_matrix_pencil(t, tr["a1L_c"], 10.0, min(39.0, float(t[-1]) - 0.5), max_pairs=3, w_min=1.5, w_max=3.2)
+        # Extract pure 1T-band (w in [1.35, 2.05]) branch from [4, 20] & [12, 32]
+        mp_1T_band = fit_matrix_pencil(t, tr["a1c"], 4.0, 22.0, max_pairs=3, w_min=1.30, w_max=2.10)
+        b_1T = [b for b in mp_1T_band["branches"] if 1.35 <= b["omega"] <= 1.75]
+        b_up = [b for b in mp_1T_band["branches"] if 1.75 < b["omega"] <= 2.05]
+        b_1T1L = [b for b in mp_1T1L["branches"] if 2.15 <= b["omega"] <= 2.70]
+        out["windows"] = win_fits
+        out["branch_1T"] = b_1T[0] if b_1T else (mp_1T_band["branches"][0] if mp_1T_band["branches"] else None)
+        out["branch_upper"] = b_up[0] if b_up else None
+        out["branch_1T1L"] = b_1T1L[0] if b_1T1L else (mp_1T1L["branches"][0] if mp_1T1L["branches"] else None)
+        out["mp_1T_band"] = dict(alpha=mp_1T_band["alpha"], omega=mp_1T_band["omega"], r2=mp_1T_band["r2"], branches=mp_1T_band["branches"])
+        out["mp_1T1L"] = dict(alpha=mp_1T1L["alpha"], omega=mp_1T1L["omega"], r2=mp_1T1L["r2"], branches=mp_1T1L["branches"])
+    return out
+
+
+def extract_k0_decay_metrics(tr: dict) -> dict:
+    """Honest monotone log-envelope decay audit for non-oscillatory k=0 feed response (M7)."""
+    t = tr["t"]; k0 = np.abs(tr["k0"])
+    k0_init = float(k0[0])
+    # Fit exponential decay over early non-noise window where |k0| > 1e-6 and t <= 15
+    m_early = (t >= 0.5) & (t <= 15.0) & (k0 > 1e-6)
+    if np.sum(m_early) >= 5:
+        sl, ic, rv, _, _ = linregress(t[m_early], np.log(k0[m_early]))
+        alpha_env = float(sl); r2_log = float(rv ** 2)
+    else:
+        alpha_env = 0.0; r2_log = 0.0
+    # Count sign changes in k0(t) over [0, 20] to confirm non-oscillatory staircase decay
+    m20 = t <= 20.0
+    sgn_changes = int(np.sum(np.diff(np.sign(tr["k0"][m20])) != 0))
+    floor_25_90 = float(np.mean(k0[t >= 25.0])) if np.any(t >= 25.0) else float(k0[-1])
+    val_t15 = float(k0[np.argmin(np.abs(t - 15.0))])
+    return dict(
+        k0_init=k0_init,
+        alpha_env_0_15=alpha_env,
+        r2_log_env=r2_log,
+        sign_changes_0_20=sgn_changes,
+        k0_at_t15=val_t15,
+        k0_floor_25_90=floor_25_90,
+        diag=tr["diag"],
+        steps=tr["steps"],
     )
 
 
@@ -1378,36 +1513,83 @@ def extract_nonlinear_metrics(tr: dict, t_late_lo: float) -> dict:
     k0 = np.abs(tr["k0"]) * 100.0
     m_late = t >= t_late_lo
     m_end = t >= (t[-1] - 5.0)
-    return dict(
+    out = dict(
+        t_end=float(t[-1]),
         rms_peak_pct=float(np.max(rms)),
         rms_late_pct=float(np.mean(rms[m_late])),
         rms_end_pct=float(np.mean(rms[m_end])),
         a1T_late_pct=float(np.mean(a1T[m_late])),
+        a1T_end_pct=float(np.mean(a1T[m_end])),
         a2T_late_pct=float(np.mean(a2T[m_late])),
         a1R_late_pct=float(np.mean(a1R[m_late])),
+        a1R_end_pct=float(np.mean(a1R[m_end])),
         k0_late_pct=float(np.mean(k0[m_late])),
         pmax_pbar=float(np.max(tr["pmax"])),
         Tmax=float(np.max(tr["Tmax"])),
         qL_rms_late=float(np.mean(tr["qL_rms"][m_late])),
         diag=tr["diag"],
     )
+    # Matched-time snapshots at t=50..55 and t=105..110 (M4)
+    if float(t[-1]) >= 54.5:
+        m55 = (t >= 50.0) & (t <= 55.1)
+        out["rms_50_55_pct"] = float(np.mean(rms[m55]))
+        out["a1T_50_55_pct"] = float(np.mean(a1T[m55]))
+    if float(t[-1]) >= 109.5:
+        m110 = (t >= 105.0) & (t <= 110.1)
+        out["rms_105_110_pct"] = float(np.mean(rms[m110]))
+        out["a1T_105_110_pct"] = float(np.mean(a1T[m110]))
+        out["a1R_105_110_pct"] = float(np.mean(a1R[m110]))
+    # Late-window exponential decay rate for decaying runs (M4)
+    m_dec = (t >= 10.0) & (t <= min(55.0, float(t[-1]))) & (rms > 1e-3)
+    if np.sum(m_dec) >= 10:
+        sl_d, _, rv_d, _, _ = linregress(t[m_dec], np.log(rms[m_dec]))
+        out["log_rms_slope_10_55"] = float(sl_d)
+        out["log_rms_r2_10_55"] = float(rv_d ** 2)
+    return out
 
 
-def extract_stochastic_metrics(tr: dict) -> dict:
+def extract_stochastic_metrics(tr: dict, gamma_w_scale: float = 1.0) -> dict:
     t = tr["t"]; rms = tr["rms"] * 100.0
+    a1T = np.hypot(tr["a1c"], tr["a1s"]) * 100.0
+    a1R = np.abs(tr["a1R"]) * 100.0
+    k0 = np.abs(tr["k0"]) * 100.0
     m_stat = t >= 20.0
-    # 20-unit growth bins [20,40], [40,60], [60,80]
-    b1 = float(np.mean(rms[(t >= 20.0) & (t < 40.0)]))
-    b2 = float(np.mean(rms[(t >= 40.0) & (t < 60.0)]))
-    b3 = float(np.mean(rms[(t >= 60.0) & (t <= 80.1)]))
+    m_late = t >= 80.0 if float(t[-1]) >= 100.0 else (t >= 40.0)
+    # 20-unit bins from t=20 up to t_end
+    bins = {}
+    t_hi_max = float(t[-1])
+    for b_lo in range(20, int(round(t_hi_max)), 20):
+        b_hi = b_lo + 20
+        mb = (t >= b_lo) & (t <= b_hi + 0.05)
+        if np.any(mb):
+            bins[f"b_{b_lo}_{b_hi}"] = float(np.mean(rms[mb]))
+    # Per-seed OLS linear trend over [20, t_end] (M6)
+    lr = linregress(t[m_stat], rms[m_stat])
+    lr_1T = linregress(t[m_stat], a1T[m_stat])
+    lr_1R = linregress(t[m_stat], a1R[m_stat])
+    b_first = bins.get("b_20_40", float(np.mean(rms[m_stat])))
+    b_last = bins.get(f"b_{int(round(t_hi_max))-20}_{int(round(t_hi_max))}", float(np.mean(rms[m_late])))
+    rms_late_mean = float(np.mean(rms[m_late]))
+    rms_all_mean = float(np.mean(rms[m_stat]))
     return dict(
-        rms_mean_pct=float(np.mean(rms[m_stat])),
+        t_end=float(t_hi_max),
+        steps=int(tr["steps"]),
+        cfl_guard_hits=int(tr["cfl_guard_hits"]),
+        rms_mean_pct=rms_all_mean,
+        rms_late_80_140_pct=rms_late_mean,
+        rms_norm_gamma_w=rms_late_mean / max(gamma_w_scale, 1e-12),
         rms_peak_pct=float(np.max(rms[m_stat])),
-        a1T_mean_pct=float(np.mean(np.hypot(tr["a1c"][m_stat], tr["a1s"][m_stat]) * 100.0)),
-        a1R_mean_pct=float(np.mean(np.abs(tr["a1R"][m_stat]) * 100.0)),
-        k0_mean_pct=float(np.mean(np.abs(tr["k0"][m_stat]) * 100.0)),
-        bin_20_40=b1, bin_40_60=b2, bin_60_80=b3,
-        growth_ratio_31=b3 / max(b1, 1e-12),
+        a1T_mean_pct=float(np.mean(a1T[m_stat])),
+        a1T_late_pct=float(np.mean(a1T[m_late])),
+        a1R_mean_pct=float(np.mean(a1R[m_stat])),
+        a1R_late_pct=float(np.mean(a1R[m_late])),
+        k0_mean_pct=float(np.mean(k0[m_stat])),
+        bins_20=bins,
+        growth_ratio_last_first=b_last / max(b_first, 1e-12),
+        trend_rms_slope=float(lr.slope),
+        trend_rms_p=float(lr.pvalue),
+        trend_1T_slope=float(lr_1T.slope),
+        trend_1R_slope=float(lr_1R.slope),
         pmax_pbar=float(np.max(tr["pmax"])),
         Tmax=float(np.max(tr["Tmax"])),
         diag=tr["diag"],
@@ -1466,6 +1648,8 @@ def run_exp1() -> dict:
         iso_s_err = max(iso_s_err, abs(ds))
 
     # Widom-line curves (for Fig 1a) across pure O2, pure CH4, stoich k=0, stoich k=0.10, Products
+    # plus M9 sensitivity: realistic CO2+2H2O molar-weighted product critical surrogate (Tc3=0.72, pc3=2.2*pc_O2)
+    eos_prod_phys = make_methalox_eos(pr_o2=2.0, kij12=0.0, tc_prod=0.72, pc_prod_ratio=2.20)
     T_grid = np.linspace(0.32, 0.85, 107)
     widom_curves = {}
     for lbl, y1v, y2v, eos_u in [
@@ -1474,6 +1658,7 @@ def run_exp1() -> dict:
         ("stoich_k0", NU1_DEF, NU2_DEF, eos_k0),
         ("stoich_k10", NU1_DEF, NU2_DEF, eos_k10),
         ("products", 0.0, 0.0, eos_k0),
+        ("products_phys_surr", 0.0, 0.0, eos_prod_phys),
     ]:
         cps, cs, rhos = [], [], []
         mp_u = mspr_mix_params_np(y1v, y2v, eos_u)
@@ -1490,6 +1675,10 @@ def run_exp1() -> dict:
             cp_ratio=cps, c=cs,
         )
 
+    # Exact Heidemann-Khalil (1980) true mixture critical locus (m4)
+    hk_k0 = mspr_true_critical_envelope(eos_k0)
+    hk_k10 = mspr_true_critical_envelope(eos_k10)
+
     res1["eos_identities"] = dict(
         T_from_e_err=abs(float(T_from_e) - T_t),
         T_from_p_err=abs(float(T_from_p) - T_t),
@@ -1502,9 +1691,12 @@ def run_exp1() -> dict:
         isentropic_s_err=float(iso_s_err),
         T_grid=T_grid.tolist(),
         widom=widom_curves,
+        heidemann_khalil_k0=hk_k0,
+        heidemann_khalil_k10=hk_k10,
     )
     print(f"  1A EOS: quad_T_err={res1['eos_identities']['T_from_e_err']:.2e}, h_euler={euler_err:.2e}, "
-          f"h_fd={res1['eos_identities']['h_fd_err']:.2e}, iso_s={iso_s_err:.2e}", flush=True)
+          f"h_fd={res1['eos_identities']['h_fd_err']:.2e}, iso_s={iso_s_err:.2e}, "
+          f"HK pc_max={hk_k0['pc_env_max']:.4f} (P_BAR={P_BAR:.2f})", flush=True)
 
     # 1B: 10-Config Independent Pure-NumPy Full 7-Eq + Distributed Wall Liner RHS Parity
     parity_specs = [
@@ -1594,14 +1786,24 @@ def run_exp1() -> dict:
     res1["rhs_parity_10cfg"] = dict(max_err=max_par_all, cases=parity_res)
     print(f"  1B 10-Config 7-Eq + Wall Liner RHS Parity max_err = {max_par_all:.3e}", flush=True)
 
-    # 1C: Closed Wavy-Bell Conservation (with active chemistry + active outer-wall liner + k_ij=0.10 + stratification + h_diff!)
+    # 1C: Closed Wavy-Bell Conservation:
+    # (i) Rigid wavy bell (exact mass, L_z, E + Qc/nu1*m1, Bilger Z_mix to ~1e-15)
+    # (ii) Wavy bell + active outer-wall liner + swirl: exact mass, E, Z_mix conservation AND
+    #      exact departed angular-momentum balance |dL_z + cum_fLz_liner| / |L_z(0)| ~ 1e-15 (m1)!
+    wavy_rigid = simulate_3d_multisp_raw(
+        None, nx=12, nr=8, nth=16, mode="periodic_bump", x_stretch=0.0,
+        eos=eos_k10, init_type="wavy_test", A0=0.05, t_end=1.5, dt_samp=0.5,
+        outer_wall_noslip=False, liner_spec=None,
+        limiter="van_albada", use_hdiff=True, check_cons=True, T_uniform=0.55, Re=500.0,
+        cache_tag="e1c_wavy_rigid",
+    )
     wavy = simulate_3d_multisp_raw(
         None, nx=12, nr=8, nth=16, mode="periodic_bump", x_stretch=0.0,
         eos=eos_k10, init_type="wavy_test", A0=0.05, t_end=1.5, dt_samp=0.5,
         outer_wall_noslip=False,
         liner_spec=dict(x_lo=0.0, x_hi=3.0, sig=0.02, ell=0.08, h=0.05, RL=0.06, CdL=0.5),
-        limiter="van_albada", use_hdiff=True, check_cons=True, T_uniform=0.55, Re=500.0,
-        cache_tag="e1c_wavy",
+        limiter="van_albada", use_hdiff=True, check_cons=True, track_open_budget=True,
+        T_uniform=0.55, Re=500.0, cache_tag="e1c_wavy_liner",
     )
     # Rigid-body rotation viscous axis torque test across nr=8, 16, 32, 64
     rig_torques = {}
@@ -1702,29 +1904,61 @@ def run_exp1() -> dict:
         d["G_ratio_meas"] = d["G_meas_raw"] / g_id_ms
         d["ratio_rel_err_pct"] = 100.0 * abs(d["G_ratio_meas"] - d["G_ratio_exact"]) / d["G_ratio_exact"]
 
+    res1["conservation_wavy_rigid"] = dict(
+        max_mass_err=wavy_rigid["max_cons_err"][0],
+        max_Lz_err=wavy_rigid["max_cons_err"][1],
+        max_Etot_err=wavy_rigid["max_cons_err"][2],
+        max_Zmix_err=wavy_rigid["max_cons_err"][3],
+        diag=wavy_rigid["diag"],
+    )
     res1["conservation_wavy_liner"] = dict(
         max_mass_err=wavy["max_cons_err"][0],
-        max_Lz_err=wavy["max_cons_err"][1],
         max_Etot_err=wavy["max_cons_err"][2],
         max_Zmix_err=wavy["max_cons_err"][3],
+        Lz_init=wavy["open_budget"]["Lz_init"],
+        Lz_end=wavy["open_budget"]["Lz_end"],
+        Lz_liner_departed=wavy["open_budget"]["Lz_liner_departed"],
+        Lz_departed_balance_err=wavy["open_budget"]["Lz_balance_rel_err"],
         diag=wavy["diag"],
     )
     res1["rigid_rot_torque"] = rig_torques
     res1["thompson_1d_binary"] = thompson_res
-    print(f"  1C Wavy+Liner Cons: m={wavy['max_cons_err'][0]:.2e}, Lz={wavy['max_cons_err'][1]:.2e}, "
-          f"E={wavy['max_cons_err'][2]:.2e}, Z={wavy['max_cons_err'][3]:.2e}, diag={list(wavy['diag'].values())}", flush=True)
+    print(f"  1C Rigid Wavy Cons: m={wavy_rigid['max_cons_err'][0]:.2e}, Lz={wavy_rigid['max_cons_err'][1]:.2e}, "
+          f"E={wavy_rigid['max_cons_err'][2]:.2e}, Z={wavy_rigid['max_cons_err'][3]:.2e}", flush=True)
+    print(f"  1C Wavy+Liner Cons: m={wavy['max_cons_err'][0]:.2e}, E={wavy['max_cons_err'][2]:.2e}, "
+          f"Z={wavy['max_cons_err'][3]:.2e}, Lz_dep={wavy['open_budget']['Lz_liner_departed']:+.3e} "
+          f"(bal_err={wavy['open_budget']['Lz_balance_rel_err']:.2e}), diag={list(wavy['diag'].values())}", flush=True)
     for nm, d in thompson_res.items():
         print(f"     Thompson {nm:14s}: G_ex={d['G_exact']:.4f}, G_raw={d['G_meas_raw']:.4f}, "
               f"ratio_err={d['ratio_rel_err_pct']:.3f}%", flush=True)
 
-    # 1D: Exact 3D Closed-Cylinder Lined-Duct Bessel-Helmholtz Cremer EP Verification (1T and 1R!)
-    # Use binary supercritical methalox (pr_o2=2.0, stoich, T=0.55) so c_bar != 1.0 tests true real-gas liner!
+    # 1D: Bare Inviscid Per-Mode, Per-Grid Numerical Damping Floor (C1, M2) + Exact 3D Cremer EP Verification (1T & 1R)
     T_cl = 0.55
     r_cl = mspr_rho_from_p_T_scalar(P_BAR, T_cl, NU1_DEF, NU2_DEF, eos_k0)
     c_cl = float(mspr_props_from_rho_T_np(r_cl, T_cl, NU1_DEF, NU2_DEF, eos_k0)["c"])
     sig_cl, ell_cl = 0.01, 0.08
     w1T_cl = S11 * c_cl; h_1T = sig_cl * (c_cl**2) / (ell_cl * (w1T_cl**2))
     w1R_cl = S02 * c_cl; h_1R = sig_cl * (c_cl**2) / (ell_cl * (w1R_cl**2))
+
+    # Bare inviscid no-liner numerical damping floor across 1T, 1R, 2T, 1T1L & nr = 14, 20, 28, 40 (+ 80 for 1R)
+    bare_jobs = []
+    for nr_b in (14, 20, 28, 40):
+        for mk_b in ("1T", "1R", "2T", "1T1L"):
+            bare_jobs.append((mk_b, nr_b))
+    bare_jobs.append(("1R", 80))
+
+    bare_floor = {}
+    with ProcessPoolExecutor(max_workers=12) as ex:
+        futs = [ex.submit(_bare_cyl_worker, (mk_b, nr_b, eos_k0, T_cl)) for mk_b, nr_b in bare_jobs]
+        for f in as_completed(futs):
+            mk_b, nr_b, met = f.result()
+            bare_floor[f"{mk_b}_nr{nr_b}"] = dict(
+                mode=mk_b, nr=nr_b, alpha_bare=met["alpha"], omega_bare=met["omega"], r2=met["r2"],
+            )
+    print("  1D Bare Inviscid Numerical Damping Floor (Re=inf, no liner):", flush=True)
+    for nr_b in (14, 20, 28, 40):
+        s_row = " | ".join(f"{mk}={bare_floor[f'{mk}_nr{nr_b}']['alpha_bare']:+.5f}" for mk in ("1T", "1R", "2T", "1T1L"))
+        print(f"     nr={nr_b:2d}: {s_row}", flush=True)
 
     # Analytical Cremer curves (dense) + PDE points across R_L straddling Cremer EP!
     RL_dense = np.linspace(0.015, 0.22, 60)
@@ -1738,11 +1972,12 @@ def run_exp1() -> dict:
         cremer_jobs.append(("1T", rl, 14, h_1T, f"e1d_1T_RL{int(rl*1000):03d}_nr14"))
     for rl in RL_pde_1R:
         cremer_jobs.append(("1R", rl, 14, h_1R, f"e1d_1R_RL{int(rl*1000):03d}_nr14"))
-    # Radial refinement check near EP (nr = 20 and nr = 28)
-    cremer_jobs.append(("1T", 0.090, 20, h_1T, "e1d_1T_RL090_nr20"))
-    cremer_jobs.append(("1T", 0.090, 28, h_1T, "e1d_1T_RL090_nr28"))
-    cremer_jobs.append(("1R", 0.080, 20, h_1R, "e1d_1R_RL080_nr20"))
-    cremer_jobs.append(("1R", 0.080, 28, h_1R, "e1d_1R_RL080_nr28"))
+        cremer_jobs.append(("1R", rl, 40, h_1R, f"e1d_1R_RL{int(rl*1000):03d}_nr40"))
+    # Radial refinement check near EP (nr = 20, 28, 40 for 1T; nr = 20, 28, 40, 80 for 1R on late window [10, 24]!)
+    for nr_c in (20, 28, 40):
+        cremer_jobs.append(("1T", 0.090, nr_c, h_1T, f"e1d_1T_RL090_nr{nr_c}"))
+    for nr_c in (20, 28, 80):
+        cremer_jobs.append(("1R", 0.080, nr_c, h_1R, f"e1d_1R_RL080_nr{nr_c}"))
 
     cremer_pde = {}
     with ProcessPoolExecutor(max_workers=12) as ex:
@@ -1750,20 +1985,26 @@ def run_exp1() -> dict:
         for f in as_completed(futs):
             jb, met, ex_r = f.result()
             mk, rl, nr_c, _, tag = jb
-            a_ex, w_ex = ex_r[0]
+            # Match PDE and exact branches by closest frequency (m6)
+            a_ex, w_ex = min(ex_r, key=lambda pair: abs(pair[1] - met["omega"]))
+            a_bare = bare_floor[f"{mk}_nr{nr_c}"]["alpha_bare"]
+            a_sub = met["alpha"] - a_bare
             cremer_pde[tag] = dict(
                 mode=mk, R_L=rl, nr=nr_c,
-                alpha_pde=met["alpha"], omega_pde=met["omega"], r2=met["r2"], n_pairs=met["n_pairs"],
+                alpha_pde=met["alpha"], alpha_bare=a_bare, alpha_bare_sub=a_sub,
+                omega_pde=met["omega"], r2=met["r2"], n_pairs=met["n_pairs"],
                 branches_pde=met["branches"],
                 alpha_exact=a_ex, omega_exact=w_ex,
                 branches_exact=[dict(alpha=a, omega=w) for a, w in ex_r[:2]],
-                alpha_rel_err_pct=100.0 * abs(met["alpha"] - a_ex) / max(abs(a_ex), 1e-12),
+                alpha_raw_err_pct=100.0 * abs(met["alpha"] - a_ex) / max(abs(a_ex), 1e-12),
+                alpha_sub_err_pct=100.0 * abs(a_sub - a_ex) / max(abs(a_ex), 1e-12),
                 omega_rel_err_pct=100.0 * abs(met["omega"] - w_ex) / max(abs(w_ex), 1e-12),
                 diag=met["diag"],
             )
-            print(f"  1D Cremer {tag:18s}: PDE=({met['alpha']:+.4f}, w={met['omega']:.4f}, R2={met['r2']:.5f}) "
-                  f"vs Exact=({a_ex:+.4f}, w={w_ex:.4f}) [err a={cremer_pde[tag]['alpha_rel_err_pct']:.2f}%, w={cremer_pde[tag]['omega_rel_err_pct']:.2f}%]", flush=True)
+            print(f"  1D Cremer {tag:18s}: raw={met['alpha']:+.4f} bare={a_bare:+.4f} sub={a_sub:+.4f} "
+                  f"vs Ex=({a_ex:+.4f}, w={w_ex:.4f}) [sub_err={cremer_pde[tag]['alpha_sub_err_pct']:.2f}%, w_err={cremer_pde[tag]['omega_rel_err_pct']:.2f}%]", flush=True)
 
+    res1["bare_inviscid_floor"] = bare_floor
     res1["cremer_ep"] = dict(
         c_bar=c_cl, T_bar=T_cl, rho_bar=r_cl, sig_L=sig_cl, ell_L=ell_cl, h_1T=h_1T, h_1R=h_1R,
         RL_dense=RL_dense.tolist(),
@@ -1774,6 +2015,23 @@ def run_exp1() -> dict:
     return res1
 
 
+def _bare_cyl_worker(args):
+    mk, nr_b, eos_k0, T_cl = args
+    init_map = {"1T": "stand_1T", "1R": "mode_1R", "2T": "mode_2T", "1T1L": "mode_1T1L"}
+    nx_b = 24 if mk == "1T1L" else 4
+    nth_b = 1 if mk == "1R" else 40
+    t_end_b = 16.0 if mk != "1R" else 20.0
+    tr = simulate_3d_multisp_raw(
+        None, nx=nx_b, nr=nr_b, nth=nth_b, mode="closed", x_stretch=0.0, eos=eos_k0,
+        init_type=init_map[mk], A0=1e-4, t_end=t_end_b, dt_samp=0.08, cfl=0.25,
+        outer_wall_noslip=False, liner_spec=None, limiter="van_albada",
+        T_uniform=T_cl, Y_uniform=(NU1_DEF, NU2_DEF), Re=np.inf,
+        cache_tag=f"e1d_bare_{mk}_nr{nr_b}",
+    )
+    met = extract_linear_metrics(tr, mk, 2.0, t_end_b - 0.5, max_pairs=1)
+    return mk, nr_b, met
+
+
 # =============================================================================
 # Exp 2, 3, 4: Full 3D Smooth-Bell Campaign (12-Core Parallel Waves)
 # =============================================================================
@@ -1782,16 +2040,20 @@ def _cremer_worker(args):
     jb, eos_k0, T_cl, c_cl, sig_cl, ell_cl = args
     mk, rl, nr_c, h_c, tag = jb
     init_m = "stand_1T" if mk == "1T" else "mode_1R"
-    t_end_c = 16.0 if mk == "1T" else 12.0
+    # For 1R (m=0), nth=1 is algebraically exact and 40x faster; use t_end=24 & window [10,23.5]
+    # so the opposite-phase fast Bessel-Helmholtz branch (-0.388) decays 17x before fitting (M2)!
+    nth_c = 40 if mk == "1T" else 1
+    t_end_c = 18.0 if mk == "1T" else 24.0
+    w_lo_c = 2.0 if mk == "1T" else 10.0
     tr = simulate_3d_multisp_raw(
-        None, nx=6, nr=nr_c, nth=40, mode="closed", x_stretch=0.0, eos=eos_k0,
-        init_type=init_m, A0=1e-4, t_end=t_end_c, dt_samp=0.08, cfl=0.26,
+        None, nx=4, nr=nr_c, nth=nth_c, mode="closed", x_stretch=0.0, eos=eos_k0,
+        init_type=init_m, A0=1e-4, t_end=t_end_c, dt_samp=0.05 if mk == "1R" else 0.08, cfl=0.25,
         outer_wall_noslip=False,
         liner_spec=dict(x_lo=-1.0, x_hi=5.0, sig=sig_cl, ell=ell_cl, h=h_c, RL=rl, CdL=0.0),
         limiter="van_albada", T_uniform=T_cl, Y_uniform=(NU1_DEF, NU2_DEF), Re=np.inf,
         cache_tag=tag,
     )
-    met = extract_linear_metrics(tr, mk, 1.5, t_end_c - 0.5, max_pairs=2)
+    met = extract_linear_metrics(tr, mk, w_lo_c, t_end_c - 0.5, max_pairs=2)
     ex_roots = solve_cylindrical_liner_roots(1 if mk == "1T" else 0, 1, c_cl, 1.0, sig_cl, ell_cl, h_c, rl)
     return jb, met, ex_roots
 
@@ -1806,10 +2068,12 @@ def _sim_worker(args):
     tr = simulate_3d_multisp_raw(base, cache_tag=name, **kwargs)
     if analyzer == "linear":
         met = extract_linear_metrics(tr, *a_args)
+    elif analyzer == "k0_decay":
+        met = extract_k0_decay_metrics(tr)
     elif analyzer == "nonlinear":
         met = extract_nonlinear_metrics(tr, *a_args)
     elif analyzer == "stochastic":
-        met = extract_stochastic_metrics(tr)
+        met = extract_stochastic_metrics(tr, *a_args)
     else:
         met = dict(
             rms_max_pct=float(np.max(tr["rms"]) * 100.0),
@@ -1830,32 +2094,41 @@ def _sim_worker(args):
 
 
 def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
-    print("\n=== Relaxing All Converged Axisymmetric Smooth-Bell Bases (12-Core Parallel) ===", flush=True)
+    print("\n=== Relaxing Axisymmetric Smooth-Bell Bases (nr=14, 20, 28; 12-Core Parallel) ===", flush=True)
     base_specs = {
-        # Exp 2A: Premixed stoichiometric methalox (n_rxn=0.00 & 0.40) + grid/limiter checks
-        "b48_ideal_n00_va":     dict(nx=48, nr=14, pr_o2=None, kij12=0.0,  dY_film=0.00, n_rxn=0.00, limiter="van_albada"),
-        "b48_pr200_n00_va":     dict(nx=48, nr=14, pr_o2=2.00, kij12=0.0,  dY_film=0.00, n_rxn=0.00, limiter="van_albada"),
-        "b48_pr200_k10_n00_va": dict(nx=48, nr=14, pr_o2=2.00, kij12=0.10, dY_film=0.00, n_rxn=0.00, limiter="van_albada"),
-        "b48_pr400_n00_va":     dict(nx=48, nr=14, pr_o2=4.00, kij12=0.0,  dY_film=0.00, n_rxn=0.00, limiter="van_albada"),
-        "b48_pr400_k10_n00_va": dict(nx=48, nr=14, pr_o2=4.00, kij12=0.10, dY_film=0.00, n_rxn=0.00, limiter="van_albada"),
-        "b48_ideal_n40_va":     dict(nx=48, nr=14, pr_o2=None, kij12=0.0,  dY_film=0.00, n_rxn=0.40, limiter="van_albada"),
-        "b48_pr400_n40_va":     dict(nx=48, nr=14, pr_o2=4.00, kij12=0.0,  dY_film=0.00, n_rxn=0.40, limiter="van_albada"),
-        "b48_pr400_k10_n40_va": dict(nx=48, nr=14, pr_o2=4.00, kij12=0.10, dY_film=0.00, n_rxn=0.40, limiter="van_albada"),
-        # Exp 2B & Exp 3/4: Radial fuel-film stratification (n_rxn=0.50, ALL strictly steady rhs<1e-9!)
-        "b48_ideal_dY00_n50":   dict(nx=48, nr=14, pr_o2=None, kij12=0.0,  dY_film=0.00, n_rxn=0.50, limiter="van_albada"),
-        "b48_ideal_dY14_n50":   dict(nx=48, nr=14, pr_o2=None, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada"),
-        "b48_pr200_dY07_n50":   dict(nx=48, nr=14, pr_o2=2.00, kij12=0.0,  dY_film=0.07, n_rxn=0.50, limiter="van_albada"),
-        "b48_pr200_dY14_n50":   dict(nx=48, nr=14, pr_o2=2.00, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada"),
-        "b48_pr200_k10_dY14":   dict(nx=48, nr=14, pr_o2=2.00, kij12=0.10, dY_film=0.14, n_rxn=0.50, limiter="van_albada"),
-        "b48_pr250_dY14_n50":   dict(nx=48, nr=14, pr_o2=2.50, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada"),
-        "b48_pr400_dY14_n50":   dict(nx=48, nr=14, pr_o2=4.00, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada"),
-        # Grid & Limiter convergence bases for headline pr200_dY14_n50 and ideal_dY14_n50
-        "b64_ideal_dY14_n50":   dict(nx=64, nr=14, pr_o2=None, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada"),
-        "b64_pr200_dY14_n50":   dict(nx=64, nr=14, pr_o2=2.00, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada"),
-        "b48_pr200_dY14_vl":    dict(nx=48, nr=14, pr_o2=2.00, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_leer"),
-        "b48_pr200_dY14_mm":    dict(nx=48, nr=14, pr_o2=2.00, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="minmod"),
-        "b48_ideal_dY14_vl":    dict(nx=48, nr=14, pr_o2=None, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_leer"),
-        "b48_ideal_dY14_mm":    dict(nx=48, nr=14, pr_o2=None, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="minmod"),
+        # Exp 2A: Premixed stoichiometric methalox (n_rxn=0.00 & 0.40)
+        "b48_ideal_n00_va":       dict(nx=48, nr=14, pr_o2=None, kij12=0.0,  dY_film=0.00, n_rxn=0.00, limiter="van_albada"),
+        "b48_pr200_n00_va":       dict(nx=48, nr=14, pr_o2=2.00, kij12=0.0,  dY_film=0.00, n_rxn=0.00, limiter="van_albada"),
+        "b48_pr200_k10_n00_va":   dict(nx=48, nr=14, pr_o2=2.00, kij12=0.10, dY_film=0.00, n_rxn=0.00, limiter="van_albada"),
+        "b48_pr400_n00_va":       dict(nx=48, nr=14, pr_o2=4.00, kij12=0.0,  dY_film=0.00, n_rxn=0.00, limiter="van_albada"),
+        "b48_pr400_k10_n00_va":   dict(nx=48, nr=14, pr_o2=4.00, kij12=0.10, dY_film=0.00, n_rxn=0.00, limiter="van_albada"),
+        "b48_ideal_n40_va":       dict(nx=48, nr=14, pr_o2=None, kij12=0.0,  dY_film=0.00, n_rxn=0.40, limiter="van_albada"),
+        "b48_pr400_n40_va":       dict(nx=48, nr=14, pr_o2=4.00, kij12=0.0,  dY_film=0.00, n_rxn=0.40, limiter="van_albada"),
+        "b48_pr400_k10_n40_va":   dict(nx=48, nr=14, pr_o2=4.00, kij12=0.10, dY_film=0.00, n_rxn=0.40, limiter="van_albada"),
+        # Exp 2B & Exp 3/4: Radial fuel-film stratification (n_rxn=0.50 on nr=14 controlled testbed)
+        "b48_ideal_dY00_n50":     dict(nx=48, nr=14, pr_o2=None, kij12=0.0,  dY_film=0.00, n_rxn=0.50, limiter="van_albada"),
+        "b48_ideal_dY14_n50":     dict(nx=48, nr=14, pr_o2=None, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada"),
+        "b48_pr200_dY07_n50":     dict(nx=48, nr=14, pr_o2=2.00, kij12=0.0,  dY_film=0.07, n_rxn=0.50, limiter="van_albada"),
+        "b48_pr200_dY14_n50":     dict(nx=48, nr=14, pr_o2=2.00, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada"),
+        "b48_pr200_k10_dY14":     dict(nx=48, nr=14, pr_o2=2.00, kij12=0.10, dY_film=0.14, n_rxn=0.50, limiter="van_albada"),
+        "b48_pr250_dY14_n50":     dict(nx=48, nr=14, pr_o2=2.50, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada"),
+        "b48_pr400_dY14_n50":     dict(nx=48, nr=14, pr_o2=4.00, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada"),
+        # Grid, Limiter & h_diff sensitivity bases (M1, m5)
+        "b64_ideal_dY14_n50":     dict(nx=64, nr=14, pr_o2=None, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada"),
+        "b64_pr200_dY14_n50":     dict(nx=64, nr=14, pr_o2=2.00, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada"),
+        "b48_pr200_dY14_vl":      dict(nx=48, nr=14, pr_o2=2.00, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_leer"),
+        "b48_pr200_dY14_mm":      dict(nx=48, nr=14, pr_o2=2.00, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="minmod"),
+        "b48_ideal_dY14_vl":      dict(nx=48, nr=14, pr_o2=None, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_leer"),
+        "b48_ideal_dY14_mm":      dict(nx=48, nr=14, pr_o2=None, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="minmod"),
+        "b48_pr200_dY14_nohd":    dict(nx=48, nr=14, pr_o2=2.00, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada", use_hdiff=False),
+        # C1 Radial Resolution Audit (nr=20, nr=28, 64x20, plus strictly steady n_rxn=0.25 at nr=20!)
+        "b48_ideal_dY14_n50_r20": dict(nx=48, nr=20, pr_o2=None, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada", t_max=900.0),
+        "b48_pr200_dY14_n50_r20": dict(nx=48, nr=20, pr_o2=2.00, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada", t_max=900.0),
+        "b48_ideal_dY14_n50_r28": dict(nx=48, nr=28, pr_o2=None, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada", t_max=600.0),
+        "b48_pr200_dY14_n50_r28": dict(nx=48, nr=28, pr_o2=2.00, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada", t_max=600.0),
+        "b64_pr200_dY14_n50_r20": dict(nx=64, nr=20, pr_o2=2.00, kij12=0.0,  dY_film=0.14, n_rxn=0.50, limiter="van_albada", t_max=900.0),
+        "b48_ideal_dY14_n25_r20": dict(nx=48, nr=20, pr_o2=None, kij12=0.0,  dY_film=0.14, n_rxn=0.25, limiter="van_albada", t_max=1000.0),
+        "b48_pr200_dY14_n25_r20": dict(nx=48, nr=20, pr_o2=2.00, kij12=0.0,  dY_film=0.14, n_rxn=0.25, limiter="van_albada", t_max=1000.0),
     }
     bases = {}
     with ProcessPoolExecutor(max_workers=12) as ex:
@@ -1863,12 +2136,12 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
         for f in as_completed(futs):
             nm, b = f.result()
             bases[nm] = b
-            print(f"  BASE {nm:22s}: rhs={b['rhs_final']:.2e}, t={b['t_relax']:6.1f}, "
+            print(f"  BASE {nm:24s}: rhs={b['rhs_final']:.2e}, osc={b['base_osc_pct']:.2f}%, t={b['t_relax']:6.1f}, "
                   f"Tc={b['T_core']:.3f}, Tw={b['T_wall']:.3f}, cc={b['c_core']:.3f}, cw={b['c_wall']:.3f}, "
-                  f"Y1w={b['Y1_wall']:.3f}, diag={list(b['diag'].values())}", flush=True)
+                  f"diag={list(b['diag'].values())}", flush=True)
 
-    # ---- Wave 1: Exp 2 (Premixed Binary PR/k_ij + Radial Fuel-Film Stratification + Grid/Limiter Audit) ----
-    print("\n=== Exp 2: Binary LOX-CH4 Mixing, k_ij & Radial Fuel-Film Stratification (3D Smooth Bell) ===", flush=True)
+    # ---- Wave 1: Exp 2 (Premixed Binary PR/k_ij + Radial Fuel-Film Stratification + C1/M1/m5 Audit) ----
+    print("\n=== Exp 2: Binary LOX-CH4 Mixing, k_ij, Fuel-Film Stratification & C1/M1/m5 Audit ===", flush=True)
     e2_jobs = []
     def _add_e2(nm, bk, init_t="spin_1T", A0=1e-4, t_end=16.0, nth=40, mk="1T", track_ob=False):
         b = bases[bk]
@@ -1892,7 +2165,7 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
     ]:
         _add_e2(nm, bk)
 
-    # 2B: Radial fuel-film stratification (n=0.50) + 1R checks + Grid/Limiter + A0=0 null control + open budget
+    # 2B: Radial fuel-film stratification (nr=14 controlled testbed + nr=20 C1 audit + M1 t=40 + m5 h_diff!)
     for nm, bk in [
         ("e2b_ideal_dY00_n50",    "b48_ideal_dY00_n50"),
         ("e2b_ideal_dY14_n50",    "b48_ideal_dY14_n50"),
@@ -1907,10 +2180,18 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
         ("e2b_mm_pr200_dY14",     "b48_pr200_dY14_mm"),
         ("e2b_vl_ideal_dY14",     "b48_ideal_dY14_vl"),
         ("e2b_mm_ideal_dY14",     "b48_ideal_dY14_mm"),
+        ("e2b_pr200_dY14_nohd",   "b48_pr200_dY14_nohd"),
+        # C1 Radial Resolution Audit: nr=20 unsteady Floquet (n=0.50) & strictly steady (n=0.25)
+        ("e2b_r20_ideal_dY14_n50", "b48_ideal_dY14_n50_r20"),
+        ("e2b_r20_pr200_dY14_n50", "b48_pr200_dY14_n50_r20"),
+        ("e2b_r20_ideal_dY14_n25", "b48_ideal_dY14_n25_r20"),
+        ("e2b_r20_pr200_dY14_n25", "b48_pr200_dY14_n25_r20"),
     ]:
         _add_e2(nm, bk)
+    _add_e2("e2b_pr200_dY14_t40",   "b48_pr200_dY14_n50", t_end=40.0)
     _add_e2("e2b_nth60_pr200_dY14", "b48_pr200_dY14_n50", nth=60)
-    _add_e2("e2b_pr200_dY14_1R",    "b48_pr200_dY14_n50", init_t="mode_1R", t_end=13.0, mk="1R")
+    _add_e2("e2b_pr200_dY14_1R",    "b48_pr200_dY14_n50", init_t="mode_1R", t_end=14.0, mk="1R")
+    _add_e2("e2b_r20_pr200_n25_1R", "b48_pr200_dY14_n25_r20", init_t="mode_1R", t_end=14.0, mk="1R")
     _add_e2("e2b_pr200_dY14_A0",    "b48_pr200_dY14_n50", init_t="none", A0=0.0, t_end=16.0, track_ob=True)
 
     exp2_res = {}
@@ -1930,84 +2211,122 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
     w1T_head = exp2_res["e2b_pr200_dY14_n50"]["omega"]
     w1R_head = exp2_res["e2b_pr200_dY14_1R"]["omega"]
     c_wall_head = b_head["c_wall"]
-    c_uncooled = bases["b48_pr400_n00_va"]["c_wall"]  # uncooled hot supercritical wall sound speed (~1.125)
+    c_core_head = b_head["c_core"]
+    c_uncooled = bases["b48_pr400_n00_va"]["c_wall"]
     w1T_uncooled = exp2_res["e2a_pr400_n00"]["omega"]
-    print(f"\n  Headline pr200_dY14_n50: w1T={w1T_head:.4f}, w1R={w1R_head:.4f}, c_wall={c_wall_head:.4f} "
-          f"(vs uncooled pr400: w1T={w1T_uncooled:.4f}, c_wall={c_uncooled:.4f})", flush=True)
+    h_opt_1T = 0.01 * (c_wall_head ** 2) / (0.08 * (w1T_head ** 2))
+    print(f"\n  Controlled nr=14 testbed pr200_dY14_n50: w1T={w1T_head:.4f}, w1R={w1R_head:.4f}, "
+          f"c_wall={c_wall_head:.4f}, c_core={c_core_head:.4f}, h_opt={h_opt_1T:.5f}", flush=True)
 
-    # ---- Wave 2: Exp 3 (Hot-Bell Cremer Sweep, Film-Cooling Detuning/Retuning, Nonlinear Quench & k=0 Chugging) ----
-    print("\n=== Exp 3: Distributed Outer-Wall Liner Cremer Optimum, Film-Cooling Detuning & Nonlinear Quench ===", flush=True)
-    # Standard Entry 019-023 Tri-Band 5.0% Faceplate Cavities retuned to headline w1T_head & w1R_head
-    CAV_5PCT_RET = [
-        dict(n_cav=5, beta=0.0365, wH=w1T_head, xiH=0.055, sigma_o=0.045, r_lo=0.60, r_hi=0.98, sector_clip=True, nonlinear=True),
-        dict(n_cav=5, beta=0.0100, wH=1.65 * w1T_head, xiH=0.055, sigma_o=0.045, r_lo=0.60, r_hi=0.98, sector_clip=True, nonlinear=True),
-        dict(n_cav=1, beta=0.0035, wH=w1R_head, xiH=0.060, sigma_o=0.035, r_lo=0.00, r_hi=0.35, sector_clip=False, nonlinear=True),
-    ]
-    # Baffle-free Dual-Band Axially Zoned 1.0% Outer-Wall Liner (1T front + 1R rear!)
+    # ---- Wave 2: Exp 3 (Long-Horizon t=40 Branch-Resolved Cremer, M5 Detuning, M3/M4 Bombs & M7 k0) ----
+    print("\n=== Exp 3: t=40 Branch-Resolved Cremer, Detuning, Cd_L/t=110 Bombs & k=0 Decay ===", flush=True)
+    # Standard Entry 019-023 Tri-Band 5.0% Faceplate Cavities (cd_coeff=0.5) & C_D=0.707 matched (cd_coeff=1.0)
+    def _make_cav5(cd_coeff: float = 0.5):
+        return [
+            dict(n_cav=5, beta=0.0365, wH=w1T_head, xiH=0.055, sigma_o=0.045, r_lo=0.60, r_hi=0.98, sector_clip=True, nonlinear=True, cd_coeff=cd_coeff),
+            dict(n_cav=5, beta=0.0100, wH=1.65 * w1T_head, xiH=0.055, sigma_o=0.045, r_lo=0.60, r_hi=0.98, sector_clip=True, nonlinear=True, cd_coeff=cd_coeff),
+            dict(n_cav=1, beta=0.0035, wH=w1R_head, xiH=0.060, sigma_o=0.035, r_lo=0.00, r_hi=0.35, sector_clip=False, nonlinear=True, cd_coeff=cd_coeff),
+        ]
+    CAV_5PCT_RET = _make_cav5(0.5)
+    CAV_5PCT_CD071 = _make_cav5(1.0)  # Matched C_D = 0.707 (2x higher r_nl, matching Cd_L = 1.0!)
+
+    # Re-parametrized orifice drag: Cd_L = (1 - sig^2) / (2 * C_D^2) (M3)
+    def _make_liner1(Cd_L: float = 0.5, RL: float = 0.085, h_override: float | None = None,
+                     c_ref: float | None = None, w_tgt: float | None = None, sig: float = 0.01):
+        d = dict(x_lo=0.10, x_hi=1.35, sig=sig, ell=0.08, RL=RL, CdL=Cd_L)
+        if h_override is not None:
+            d["h"] = h_override
+        else:
+            d["c_ref"] = c_wall_head if c_ref is None else c_ref
+            d["w_tgt"] = w1T_head if w_tgt is None else w_tgt
+        return d
+
+    LINER_1T_CD050 = _make_liner1(Cd_L=0.50)   # ideal C_D = 1.00 lower bound
+    LINER_1T_CD100 = _make_liner1(Cd_L=1.00)   # sharp-edged C_D = 0.707
+    LINER_1T_CD139 = _make_liner1(Cd_L=1.389)  # sharp-edged C_D = 0.600
+    LINER_1T_CD200 = _make_liner1(Cd_L=2.00)   # conservative C_D = 0.500
+    LINER_1T_LIN   = _make_liner1(Cd_L=0.0)
     LINER_DUAL_1PCT = dict(bands=[
-        dict(x_lo=0.10, x_hi=0.75, sig=0.01, ell=0.08, c_ref=c_wall_head, w_tgt=w1T_head, RL=0.085, CdL=0.5),
-        dict(x_lo=0.75, x_hi=1.35, sig=0.01, ell=0.08, c_ref=c_wall_head, w_tgt=w1R_head, RL=0.075, CdL=0.5),
+        dict(x_lo=0.10, x_hi=0.75, sig=0.01, ell=0.08, c_ref=c_wall_head, w_tgt=w1T_head, RL=0.085, CdL=0.50),
+        dict(x_lo=0.75, x_hi=1.35, sig=0.01, ell=0.08, c_ref=c_wall_head, w_tgt=w1R_head, RL=0.075, CdL=0.50),
     ])
-    LINER_1T_1PCT_NL = dict(x_lo=0.10, x_hi=1.35, sig=0.01, ell=0.08, c_ref=c_wall_head, w_tgt=w1T_head, RL=0.085, CdL=0.5)
-    LINER_1T_1PCT_LIN = dict(x_lo=0.10, x_hi=1.35, sig=0.01, ell=0.08, c_ref=c_wall_head, w_tgt=w1T_head, RL=0.085, CdL=0.0)
 
     e3_jobs = []
-    # 3A: Hot-bell Cremer R_L sweep (sig=1.0%) + porosity sweep (0.5%, 2.0%) on pr200_dY14_n50
-    for rl in (0.015, 0.030, 0.055, 0.085, 0.130, 0.220):
-        ls = dict(x_lo=0.10, x_hi=1.35, sig=0.01, ell=0.08, c_ref=c_wall_head, w_tgt=w1T_head, RL=rl, CdL=0.0)
+    # 3A (C2, M8): Long-horizon t=40.0 hot-bell Cremer R_L sweep + porosity sweep + cav5/dual comparisons!
+    for rl in (0.015, 0.030, 0.040, 0.055, 0.065, 0.075, 0.085, 0.130, 0.220):
+        ls = _make_liner1(Cd_L=0.0, RL=rl)
         e3_jobs.append((f"e3a_cremer_RL{int(rl*1000):03d}", b_head,
-                        dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=18.0, dt_samp=0.10, liner_spec=ls),
-                        "linear", ("1T", 4.0, 17.0, 2)))
-    for sig_v, rl_v, tag_s in [(0.005, 0.060, "sig05"), (0.020, 0.120, "sig20")]:
-        ls = dict(x_lo=0.10, x_hi=1.35, sig=sig_v, ell=0.08, c_ref=c_wall_head, w_tgt=w1T_head, RL=rl_v, CdL=0.0)
+                        dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=ls),
+                        "linear", ("1T", 4.0, 39.0, 3)))
+    # Porosity sweep at matched & own-optimal R_L (M8, t=40.0)
+    for sig_v, rl_v, tag_s in [(0.005, 0.045, "sig05_RL045"), (0.005, 0.060, "sig05_RL060"),
+                               (0.020, 0.110, "sig20_RL110"), (0.020, 0.150, "sig20_RL150")]:
+        ls = _make_liner1(Cd_L=0.0, RL=rl_v, sig=sig_v)
         e3_jobs.append((f"e3a_poros_{tag_s}", b_head,
-                        dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=18.0, dt_samp=0.10, liner_spec=ls),
-                        "linear", ("1T", 4.0, 17.0, 2)))
-
-    # 3B: Film-cooling detuning vs. wall-sound-speed retuning at narrowband (RL=0.025) & Cremer EP (RL=0.085)
-    for rl_v, rtag in [(0.025, "narrow"), (0.085, "cremer")]:
-        # Naive uncooled-core-tuned liner (h designed for c_uncooled & w1T_uncooled!)
-        ls_naive = dict(x_lo=0.10, x_hi=1.35, sig=0.01, ell=0.08, c_ref=c_uncooled, w_tgt=w1T_uncooled, RL=rl_v, CdL=0.0)
-        # Wall-sound-speed retuned liner (h designed for c_wall_head & w1T_head!)
-        ls_ret = dict(x_lo=0.10, x_hi=1.35, sig=0.01, ell=0.08, c_ref=c_wall_head, w_tgt=w1T_head, RL=rl_v, CdL=0.0)
-        e3_jobs.append((f"e3b_detune_{rtag}_naive", b_head,
-                        dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=18.0, dt_samp=0.10, liner_spec=ls_naive),
-                        "linear", ("1T", 4.0, 17.0, 2)))
-        e3_jobs.append((f"e3b_detune_{rtag}_retuned", b_head,
-                        dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=18.0, dt_samp=0.10, liner_spec=ls_ret),
-                        "linear", ("1T", 4.0, 17.0, 2)))
-
-    # Linear 1T & 1R check of Dual-Band 1% Liner + Faceplate 5% Cavities + 5 Baffles
-    e3_jobs.append(("e3b_dual_1T_lin", b_head,
-                    dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=18.0, dt_samp=0.10, liner_spec=LINER_DUAL_1PCT),
-                    "linear", ("1T", 4.0, 17.0, 2)))
-    e3_jobs.append(("e3b_dual_1R_lin", b_head,
-                    dict(nx=48, nr=14, nth=40, init_type="mode_1R", A0=1e-4, t_end=14.0, dt_samp=0.08, liner_spec=LINER_DUAL_1PCT),
-                    "linear", ("1R", 3.0, 13.0, 2)))
+                        dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=ls),
+                        "linear", ("1T", 4.0, 39.0, 3)))
     e3_jobs.append(("e3b_cav5_baf_1T_lin", b_head,
-                    dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=18.0, dt_samp=0.10, n_baffles=5, cav_spec=CAV_5PCT_RET),
-                    "linear", ("1T", 4.0, 17.0, 2)))
+                    dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, n_baffles=5, cav_spec=CAV_5PCT_RET),
+                    "linear", ("1T", 4.0, 39.0, 3)))
+    e3_jobs.append(("e3b_dual_1T_lin", b_head,
+                    dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=LINER_DUAL_1PCT),
+                    "linear", ("1T", 4.0, 39.0, 3)))
+    e3_jobs.append(("e3b_dual_1R_lin", b_head,
+                    dict(nx=48, nr=14, nth=40, init_type="mode_1R", A0=1e-4, t_end=16.0, dt_samp=0.08, liner_spec=LINER_DUAL_1PCT),
+                    "linear", ("1R", 3.0, 15.0, 2)))
 
-    # 3C: Nonlinear Bomb Shootout (t=55, A0=0.08 & 0.14, 64xs check) + k=0 Feed Chugging check (axi nth=1, t=90)
+    # 3B (M5): Film-cooling detuning: uncooled-tuned, core-sound-speed-tuned (c_core=0.752), and +-15% h_L sweep (t=40.0)
+    for rl_v, rtag in [(0.025, "narrow"), (0.085, "cremer")]:
+        ls_naive = _make_liner1(Cd_L=0.0, RL=rl_v, c_ref=c_uncooled, w_tgt=w1T_uncooled)
+        e3_jobs.append((f"e3b_detune_{rtag}_uncooled", b_head,
+                        dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=ls_naive),
+                        "linear", ("1T", 4.0, 39.0, 3)))
+    ls_core = _make_liner1(Cd_L=0.0, RL=0.085, c_ref=c_core_head, w_tgt=w1T_head)
+    e3_jobs.append(("e3b_detune_cremer_core", b_head,
+                    dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=ls_core),
+                    "linear", ("1T", 4.0, 39.0, 3)))
+    for frac, ftag in [(0.85, "hm15"), (1.15, "hp15")]:
+        ls_h = _make_liner1(Cd_L=0.0, RL=0.085, h_override=frac * h_opt_1T)
+        e3_jobs.append((f"e3b_detune_cremer_{ftag}", b_head,
+                        dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=ls_h),
+                        "linear", ("1T", 4.0, 39.0, 3)))
+
+    # 3C (M3, M4): Nonlinear Bomb Shootout (extended to t=110 for bare, cav5, Cd_L=0.50 & 1.00; plus Cd_L=1.39, 2.00 & C_D-matched cav5!)
     e3_jobs.append(("e3c_nl_bare_1T_A08", b_head,
-                    dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25),
-                    "nonlinear", (40.0,)))
+                    dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=0.08, t_end=110.0, dt_samp=0.25),
+                    "nonlinear", (80.0,)))
     e3_jobs.append(("e3c_nl_cav5_baf_1T_A08", b_head,
-                    dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25,
+                    dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=0.08, t_end=110.0, dt_samp=0.25,
                          n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=0.35),
-                    "nonlinear", (40.0,)))
-    e3_jobs.append(("e3c_nl_liner1_1T_A08", b_head,
+                    "nonlinear", (80.0,)))
+    e3_jobs.append(("e3c_nl_cav5_cd071_1T_A08", b_head,
                     dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25,
-                         liner_spec=LINER_1T_1PCT_NL, feed_psi=0.35),
+                         n_baffles=5, cav_spec=CAV_5PCT_CD071, feed_psi=0.35),
+                    "nonlinear", (40.0,)))
+    e3_jobs.append(("e3c_nl_liner1_cd050_A08", b_head,
+                    dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=0.08, t_end=110.0, dt_samp=0.25,
+                         liner_spec=LINER_1T_CD050, feed_psi=0.35),
+                    "nonlinear", (80.0,)))
+    e3_jobs.append(("e3c_nl_liner1_cd100_A08", b_head,
+                    dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=0.08, t_end=110.0, dt_samp=0.25,
+                         liner_spec=LINER_1T_CD100, feed_psi=0.35),
+                    "nonlinear", (80.0,)))
+    e3_jobs.append(("e3c_nl_liner1_cd139_A08", b_head,
+                    dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25,
+                         liner_spec=LINER_1T_CD139, feed_psi=0.35),
+                    "nonlinear", (40.0,)))
+    e3_jobs.append(("e3c_nl_liner1_cd200_A08", b_head,
+                    dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25,
+                         liner_spec=LINER_1T_CD200, feed_psi=0.35),
                     "nonlinear", (40.0,)))
     e3_jobs.append(("e3c_nl_liner1_1T_A14", b_head,
                     dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=0.14, t_end=55.0, dt_samp=0.25,
-                         liner_spec=LINER_1T_1PCT_NL, feed_psi=0.35),
+                         liner_spec=LINER_1T_CD050, feed_psi=0.35),
                     "nonlinear", (40.0,)))
     e3_jobs.append(("e3c_nl_liner1_64_A08", bases["b64_pr200_dY14_n50"],
-                    dict(nx=64, nr=14, nth=40, init_type="spin_1T", A0=0.08, t_end=50.0, dt_samp=0.25,
-                         liner_spec=LINER_1T_1PCT_NL, feed_psi=0.35),
-                    "nonlinear", (35.0,)))
+                    dict(nx=64, nr=14, nth=40, init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25,
+                         liner_spec=LINER_1T_CD050, feed_psi=0.35),
+                    "nonlinear", (40.0,)))
     e3_jobs.append(("e3c_nl_dual_1T_A08", b_head,
                     dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=0.08, t_end=55.0, dt_samp=0.25,
                          liner_spec=LINER_DUAL_1PCT, feed_psi=0.35),
@@ -2019,17 +2338,21 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
     e3_jobs.append(("e3c_nl_bare_1R_A08", b_head,
                     dict(nx=48, nr=14, nth=40, init_type="mode_1R", A0=0.08, t_end=45.0, dt_samp=0.20),
                     "nonlinear", (30.0,)))
-    # Multi-period k=0 feed chugging audit (axisymmetric nth=1, t=90, psi=0.25 & 0.35, bare vs liner!)
-    # Note: fast single-step Arrhenius kinetics strongly damps k=0 (alpha ~ -0.5 to -0.9), so fit early window [1.5, 14.0]
+    # Axisymmetric check: can dual-band 1% wall liner quench the unsteady nr=20 1R limit cycle? (C1 bonus!)
+    e3_jobs.append(("e3c_r20_axi_dual_quench", bases["b48_pr200_dY14_n50_r20"],
+                    dict(nx=48, nr=20, nth=1, init_type="none", A0=0.0, t_end=60.0, dt_samp=0.20,
+                         liner_spec=LINER_DUAL_1PCT),
+                    "nonlinear", (45.0,)))
+    # M7: Honest k=0 non-oscillatory monotone energy-decay audit (axisymmetric nth=1, t=90)
     for psi_v in (0.25, 0.35):
         e3_jobs.append((f"e3c_k0_bare_psi{int(psi_v*100):02d}", b_head,
                         dict(nx=48, nr=14, nth=1, init_type="bulk_k0", A0=1e-4, t_end=90.0, dt_samp=0.20,
                              feed_psi=psi_v, feed_nl=False),
-                        "linear", ("k0", 1.5, 14.0, 2)))
+                        "k0_decay", ()))
         e3_jobs.append((f"e3c_k0_liner_psi{int(psi_v*100):02d}", b_head,
                         dict(nx=48, nr=14, nth=1, init_type="bulk_k0", A0=1e-4, t_end=90.0, dt_samp=0.20,
-                             feed_psi=psi_v, feed_nl=False, liner_spec=LINER_1T_1PCT_LIN),
-                        "linear", ("k0", 1.5, 14.0, 2)))
+                             feed_psi=psi_v, feed_nl=False, liner_spec=LINER_1T_LIN),
+                        "k0_decay", ()))
 
     exp3_res = {}
     with ProcessPoolExecutor(max_workers=12) as ex:
@@ -2038,49 +2361,63 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
             nm, met = f.result()
             exp3_res[nm] = met
             if "alpha" in met:
-                print(f"  EXP3 {nm:26s}: a={met['alpha']:+.5f}, w={met['omega']:.4f}, R2={met['r2']:.5f}, "
-                      f"np={met['n_pairs']}, diag={list(met['diag'].values())}", flush=True)
+                b1t = met.get("branch_1T")
+                b1l = met.get("branch_1T1L")
+                s_ex = ""
+                if b1t:
+                    s_ex += f" | 1T=({b1t['alpha']:+.4f},w={b1t['omega']:.3f})"
+                if b1l:
+                    s_ex += f" 1T1L=({b1l['alpha']:+.4f},w={b1l['omega']:.3f})"
+                print(f"  EXP3 {nm:26s}: a={met['alpha']:+.5f}, w={met['omega']:.4f}, R2={met['r2']:.5f}{s_ex}", flush=True)
+            elif "alpha_env_0_15" in met:
+                print(f"  EXP3 {nm:26s}: k0_env={met['alpha_env_0_15']:+.4f} (R2={met['r2_log_env']:.4f}), "
+                      f"sgn_chg={met['sign_changes_0_20']}, floor25-90={met['k0_floor_25_90']:.2e}", flush=True)
             else:
                 print(f"  EXP3 {nm:26s}: late={met['rms_late_pct']:.3f}%, end={met['rms_end_pct']:.3f}%, "
-                      f"peak={met['rms_peak_pct']:.2f}%, 1T={met['a1T_late_pct']:.3f}%, 1R={met['a1R_late_pct']:.3f}%, "
+                      f"peak={met['rms_peak_pct']:.2f}%, 1T={met['a1T_end_pct']:.3f}%, 1R={met['a1R_end_pct']:.3f}%, "
                       f"diag={list(met['diag'].values())}", flush=True)
 
-    # ---- Wave 3: Exp 4 (Coupled-Path Brownian Invariance + Matched CRN 3-Seed t=80 Stochastic Ensembles) ----
-    print("\n=== Exp 4: Coupled-Path Brownian Invariance & 3-Seed t=80 Stationary Stochastic Ensembles ===", flush=True)
-    # Coupled-path Brownian dt vs dt/2 check with active distributed wall liner on 48xs
+    # ---- Wave 3: Exp 4 (Cached Brownian Invariance + True Fixed-dt CRN n=8 t=140 Ensembles, M6/m9) ----
+    print("\n=== Exp 4: Brownian Invariance & True Fixed-dt CRN n=8 t=140 Ensembles (M6) ===", flush=True)
     rng_b = np.random.default_rng(777)
     dt_f = 0.0005; n_fine = 4000  # t_end = 2.0
     dW_fine = rng_b.standard_normal((n_fine, 6)) * np.sqrt(dt_f)
     dW_coarse = dW_fine.reshape(n_fine // 2, 2, 6).sum(axis=1)
     tr_bf = simulate_3d_multisp_raw(
         b_head, nx=48, nr=14, nth=40, init_type="none", A0=0.0, t_end=2.0, dt_samp=0.20,
-        fixed_dt=dt_f, liner_spec=LINER_1T_1PCT_NL, feed_psi=0.35,
-        noise_sigma=0.0020, dW_override=dW_fine,
+        fixed_dt=dt_f, liner_spec=LINER_1T_CD050, feed_psi=0.35,
+        noise_sigma=0.0020, dW_override=dW_fine, dW_tag="br777_f0005", cache_tag="e4_br_fine",
     )
     tr_bc = simulate_3d_multisp_raw(
         b_head, nx=48, nr=14, nth=40, init_type="none", A0=0.0, t_end=2.0, dt_samp=0.20,
-        fixed_dt=2.0 * dt_f, liner_spec=LINER_1T_1PCT_NL, feed_psi=0.35,
-        noise_sigma=0.0020, dW_override=dW_coarse,
+        fixed_dt=2.0 * dt_f, liner_spec=LINER_1T_CD050, feed_psi=0.35,
+        noise_sigma=0.0020, dW_override=dW_coarse, dW_tag="br777_c0010", cache_tag="e4_br_coarse",
     )
     br_l2 = float(np.linalg.norm(tr_bf["rms"] - tr_bc["rms"]) / max(float(np.linalg.norm(tr_bf["rms"])), 1e-12))
     br_rms_ratio = float(np.mean(tr_bc["rms"][1:]) / max(float(np.mean(tr_bf["rms"][1:])), 1e-12))
-    print(f"  EXP4 Brownian (48xs + wall liner): pathwise L2={br_l2:.3e}, RMS ratio={br_rms_ratio:.6f}", flush=True)
+    print(f"  EXP4 Brownian (48xs + wall liner): pathwise L2={br_l2:.3e}, RMS ratio={br_rms_ratio:.6f}, "
+          f"cfl_hits=({tr_bf['cfl_guard_hits']},{tr_bc['cfl_guard_hits']})", flush=True)
 
-    # Matched CRN 3-seed t=80 stationary ensembles (sigma=0.0020)
-    # 4 configs x 3 seeds = 12 runs (1 parallel wave!)
+    # True matched CRN (M6): fixed_dt = 0.00078125 (dt_samp=0.25 -> exact 320 substeps, < 0.70*dt_cfl)
+    # n = 8 seeds (11..88) to t = 140 for primary 3-way shootout (bare, cav5_baf, liner1), plus 3 seeds for dual!
+    STOCH_DT = 0.25 / 320.0  # 0.00078125 exact
+    SIGMA_STOCH = 0.0020
+    GAMMA_W_SCALE = 100.0 * SIGMA_STOCH / b_head["c_ch_mean"]
+    SEEDS_8 = [11, 22, 33, 44, 55, 66, 77, 88]
+    SEEDS_3 = [11, 22, 33]
     e4_jobs = []
     stoch_cfgs = [
-        ("bare_pr200_dY14",  dict(feed_psi=0.35)),
-        ("cav5_baf_retuned", dict(n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=0.35)),
-        ("liner1_retuned",   dict(liner_spec=LINER_1T_1PCT_NL, feed_psi=0.35)),
-        ("liner_dual_1pct",  dict(liner_spec=LINER_DUAL_1PCT, feed_psi=0.35)),
+        ("bare_pr200_dY14",  SEEDS_8, dict(feed_psi=0.35)),
+        ("cav5_baf_retuned", SEEDS_8, dict(n_baffles=5, cav_spec=CAV_5PCT_RET, feed_psi=0.35)),
+        ("liner1_retuned",   SEEDS_8, dict(liner_spec=LINER_1T_CD050, feed_psi=0.35)),
+        ("liner_dual_1pct",  SEEDS_3, dict(liner_spec=LINER_DUAL_1PCT, feed_psi=0.35)),
     ]
-    for cfg_nm, extra_kw in stoch_cfgs:
-        for seed in (11, 22, 33):
+    for cfg_nm, s_list, extra_kw in stoch_cfgs:
+        for seed in s_list:
             nm = f"e4_{cfg_nm}_s{seed}"
-            kw = dict(nx=48, nr=14, nth=40, init_type="none", A0=0.0, t_end=80.0, dt_samp=0.25,
-                      noise_sigma=0.0020, noise_seed=seed, **extra_kw)
-            e4_jobs.append((nm, b_head, kw, "stochastic", ()))
+            kw = dict(nx=48, nr=14, nth=40, init_type="none", A0=0.0, t_end=140.0, dt_samp=0.25,
+                      fixed_dt=STOCH_DT, noise_sigma=SIGMA_STOCH, noise_seed=seed, **extra_kw)
+            e4_jobs.append((nm, b_head, kw, "stochastic", (GAMMA_W_SCALE,)))
 
     e4_runs = {}
     with ProcessPoolExecutor(max_workers=12) as ex:
@@ -2088,34 +2425,89 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
         for f in as_completed(futs):
             nm, met = f.result()
             e4_runs[nm] = met
-            print(f"  EXP4 {nm:28s}: rms={met['rms_mean_pct']:.3f}% (pk={met['rms_peak_pct']:.2f}%), "
-                  f"bins=[{met['bin_20_40']:.2f},{met['bin_40_60']:.2f},{met['bin_60_80']:.2f}], "
-                  f"diag={list(met['diag'].values())}", flush=True)
+            print(f"  EXP4 {nm:26s}: all={met['rms_mean_pct']:.3f}% late80-140={met['rms_late_80_140_pct']:.3f}% "
+                  f"(1T={met['a1T_late_pct']:.2f}%, 1R={met['a1R_late_pct']:.2f}%), "
+                  f"slope={met['trend_rms_slope']:+.4f} (p={met['trend_rms_p']:.1e}), "
+                  f"steps={met['steps']}, cfl_h={met['cfl_guard_hits']}", flush=True)
 
-    # Ensemble statistics (ddof=1)
+    # Verify exact CRN step-count identity across matched seeds!
+    crn_step_match = all(
+        len({e4_runs[f"e4_{c}_s{s}"]["steps"] for c in ("bare_pr200_dY14", "cav5_baf_retuned", "liner1_retuned")}) == 1
+        for s in SEEDS_8
+    )
+    total_cfl_hits = sum(r["cfl_guard_hits"] for r in e4_runs.values())
+
+    # Ensemble statistics (ddof=1) + paired t-tests & exact Wilcoxon signed-rank tests (n=8)
     ensembles = {}
-    for cfg_nm, _ in stoch_cfgs:
-        vals = [e4_runs[f"e4_{cfg_nm}_s{s}"]["rms_mean_pct"] for s in (11, 22, 33)]
-        pks = [e4_runs[f"e4_{cfg_nm}_s{s}"]["rms_peak_pct"] for s in (11, 22, 33)]
-        g31 = [e4_runs[f"e4_{cfg_nm}_s{s}"]["growth_ratio_31"] for s in (11, 22, 33)]
-        ensembles[cfg_nm] = dict(
-            seeds=[11, 22, 33],
-            rms_vals_pct=vals,
-            rms_mean_pct=float(np.mean(vals)),
-            rms_std_pct=float(np.std(vals, ddof=1)),
-            peak_mean_pct=float(np.mean(pks)),
-            growth_ratio_31_mean=float(np.mean(g31)),
+    for cfg_nm, s_list, _ in stoch_cfgs:
+        vals_all = [e4_runs[f"e4_{cfg_nm}_s{s}"]["rms_mean_pct"] for s in s_list]
+        vals_late = [e4_runs[f"e4_{cfg_nm}_s{s}"]["rms_late_80_140_pct"] for s in s_list]
+        vals_gw = [e4_runs[f"e4_{cfg_nm}_s{s}"]["rms_norm_gamma_w"] for s in s_list]
+        v1T_late = [e4_runs[f"e4_{cfg_nm}_s{s}"]["a1T_late_pct"] for s in s_list]
+        v1R_late = [e4_runs[f"e4_{cfg_nm}_s{s}"]["a1R_late_pct"] for s in s_list]
+        pks = [e4_runs[f"e4_{cfg_nm}_s{s}"]["rms_peak_pct"] for s in s_list]
+        g_lf = [e4_runs[f"e4_{cfg_nm}_s{s}"]["growth_ratio_last_first"] for s in s_list]
+        n_pos_trend = sum(
+            1 for s in s_list
+            if e4_runs[f"e4_{cfg_nm}_s{s}"]["trend_rms_slope"] > 0.0 and e4_runs[f"e4_{cfg_nm}_s{s}"]["trend_rms_p"] < 0.01
         )
+        ensembles[cfg_nm] = dict(
+            seeds=s_list,
+            rms_all_vals_pct=vals_all,
+            rms_late_vals_pct=vals_late,
+            rms_mean_pct=float(np.mean(vals_all)),
+            rms_std_pct=float(np.std(vals_all, ddof=1)),
+            rms_late_mean_pct=float(np.mean(vals_late)),
+            rms_late_std_pct=float(np.std(vals_late, ddof=1)),
+            rms_norm_gamma_w_mean=float(np.mean(vals_gw)),
+            a1T_late_mean_pct=float(np.mean(v1T_late)),
+            a1R_late_mean_pct=float(np.mean(v1R_late)),
+            peak_mean_pct=float(np.mean(pks)),
+            growth_ratio_last_first_mean=float(np.mean(g_lf)),
+            n_growing_seeds=int(n_pos_trend),
+        )
+
+    paired_tests = {}
+    for pair_nm, cA, cB in [
+        ("liner1_vs_bare",   "liner1_retuned",   "bare_pr200_dY14"),
+        ("cav5_vs_bare",     "cav5_baf_retuned", "bare_pr200_dY14"),
+        ("liner1_vs_cav5",   "liner1_retuned",   "cav5_baf_retuned"),
+    ]:
+        xA = np.array(ensembles[cA]["rms_late_vals_pct"])
+        xB = np.array(ensembles[cB]["rms_late_vals_pct"])
+        t_st, p_t = ttest_rel(xA, xB)
+        w_st, p_w = wilcoxon(xA - xB, method="exact")
+        paired_tests[pair_nm] = dict(
+            window="80_140", n=len(SEEDS_8),
+            mean_A=float(np.mean(xA)), mean_B=float(np.mean(xB)),
+            ratio_B_over_A=float(np.mean(xB) / max(np.mean(xA), 1e-12)),
+            paired_t_stat=float(t_st), paired_t_p=float(p_t),
+            wilcoxon_stat=float(w_st), wilcoxon_exact_p=float(p_w),
+            wins_A_lt_B=int(np.sum(xA < xB)),
+        )
+    print(f"  EXP4 CRN step match={crn_step_match}, total_cfl_hits={total_cfl_hits}, Gamma_w_scale={GAMMA_W_SCALE:.4f}%", flush=True)
+    for k_, d_ in paired_tests.items():
+        print(f"     Paired {k_:16s}: {d_['mean_A']:.3f}% vs {d_['mean_B']:.3f}% (wins={d_['wins_A_lt_B']}/8, "
+              f"t-p={d_['paired_t_p']:.2e}, Wilcoxon-p={d_['wilcoxon_exact_p']:.4f})", flush=True)
+
     exp4_res = dict(
-        brownian=dict(pathwise_L2=br_l2, rms_ratio=br_rms_ratio, diag_fine=tr_bf["diag"], diag_coarse=tr_bc["diag"]),
+        fixed_dt=STOCH_DT,
+        sigma_stoch=SIGMA_STOCH,
+        gamma_w_scale_pct=GAMMA_W_SCALE,
+        crn_exact_step_match=crn_step_match,
+        total_cfl_guard_hits=int(total_cfl_hits),
+        brownian=dict(pathwise_L2=br_l2, rms_ratio=br_rms_ratio,
+                      cfl_hits_fine=int(tr_bf["cfl_guard_hits"]), cfl_hits_coarse=int(tr_bc["cfl_guard_hits"]),
+                      diag_fine=tr_bf["diag"], diag_coarse=tr_bc["diag"]),
         runs=e4_runs,
         ensembles=ensembles,
+        paired_tests=paired_tests,
     )
 
     # Compact base summaries for JSON
     base_summary = {
-        nm: {k: b[k] for k in ("nx", "nr", "pr_o2", "kij12", "dY_film", "n_rxn", "limiter", "Q_c",
-                                "rhs_final", "t_relax", "x_f", "T_core", "T_wall", "c_core", "c_wall",
+        nm: {k: b[k] for k in ("nx", "nr", "pr_o2", "kij12", "dY_film", "n_rxn", "limiter", "use_hdiff", "Q_c",
+                                "rhs_final", "base_osc_pct", "t_relax", "x_f", "T_core", "T_wall", "c_core", "c_wall",
                                 "Y1_wall", "Y2_core", "c_ch_mean", "diag")}
         for nm, b in bases.items()
     }
@@ -2123,18 +2515,18 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
 
 
 # =============================================================================
-# Publication-Grade Figures (3 Figures, 3 Panels Each, Zero Backticks)
+# Publication-Grade Figures (3 Figures, 3 Panels Each, Zero Backticks, m12 Fixed!)
 # =============================================================================
 
 def make_figures(exp1: dict, bases: dict, exp2: dict, exp3: dict, exp4: dict):
     plt.rcParams.update({
-        "font.size": 9.5, "axes.titlesize": 10.5, "axes.labelsize": 9.5,
-        "legend.fontsize": 8.0, "figure.dpi": 180,
+        "font.size": 9.5, "axes.titlesize": 10.2, "axes.labelsize": 9.3,
+        "legend.fontsize": 7.6, "figure.dpi": 180,
     })
 
-    # ---- Figure 1: Multi-Species PR Widom/k_ij, 1D Binary Thompson G_mix, & Exact 3D Cremer EP ----
-    fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.6))
-    # Panel 1a: Widom c_p / c_p,ig & sound speed across species & k_ij
+    # ---- Figure 1: Multi-Species PR Widom/k_ij, 1D Binary Thompson G_mix, & Bare-Subtracted 3D Cremer EP ----
+    fig, axes = plt.subplots(1, 3, figsize=(15.6, 4.7))
+    # Panel 1a: Widom c_p / c_p,ig across species, k_ij & M9 surrogate note
     ax = axes[0]
     T_g = np.array(exp1["eos_identities"]["T_grid"])
     wid = exp1["eos_identities"]["widom"]
@@ -2142,7 +2534,7 @@ def make_figures(exp1: dict, bases: dict, exp2: dict, exp3: dict, exp4: dict):
     ax.plot(T_g, wid["pure_CH4"]["cp_ratio"], color="#dc2626", lw=2.0, label="Pure CH4 (Tw=0.445)")
     ax.plot(T_g, wid["stoich_k0"]["cp_ratio"], color="#059669", lw=2.0, label="Stoich k12=0.00")
     ax.plot(T_g, wid["stoich_k10"]["cp_ratio"], color="#059669", lw=1.8, ls="--", label="Stoich k12=0.10")
-    ax.plot(T_g, wid["products"]["cp_ratio"], color="#7c3aed", lw=1.7, ls=":", label="Products (CO2/H2O)")
+    ax.plot(T_g, wid["products"]["cp_ratio"], color="#7c3aed", lw=1.7, ls=":", label="Products surr (Tc3=0.36)")
     ax.axvline(T_IN_DEF, color="#6b7280", ls="-.", lw=1.0, alpha=0.8)
     ax.text(T_IN_DEF + 0.012, 1.18, "T_in=0.36", fontsize=8, color="#374151",
             bbox=dict(boxstyle="round,pad=0.18", fc="white", ec="none", alpha=0.85))
@@ -2165,13 +2557,13 @@ def make_figures(exp1: dict, bases: dict, exp2: dict, exp3: dict, exp4: dict):
     for i_, (ve, vm) in enumerate(zip(g_ex, g_ms)):
         err_p = th[names_th[i_]]["ratio_rel_err_pct"]
         ax.text(i_, max(ve, vm) + 0.06, f"{ve:.2f}x\n({err_p:.2f}%)", ha="center", va="bottom", fontsize=7.5)
-    ax.set_xticks(xi); ax.set_xticklabels(xlabels_th, fontsize=8.5)
+    ax.set_xticks(xi); ax.set_xticklabels(xlabels_th, fontsize=8.3)
     ax.set_ylabel("Normalized Fundamental Derivative G / G_ig")
     ax.set_ylim(0, max(g_ex) * 1.26)
     ax.set_title("(b) 1D Planar Binary PR Thompson Steepening")
     ax.grid(True, axis="y", alpha=0.25); ax.legend(loc="upper left", framealpha=0.92)
 
-    # Panel 1c: Exact 3D Cylindrical Lined-Duct Bessel-Helmholtz Cremer EP (1T & 1R)
+    # Panel 1c: Bare-Subtracted 3D Cylindrical Lined-Duct Cremer EP (1T nr=14 & 1R nr=40 on [10,24], M2 fixed!)
     ax = axes[2]
     cr = exp1["cremer_ep"]
     RL_d = np.array(cr["RL_dense"])
@@ -2179,31 +2571,30 @@ def make_figures(exp1: dict, bases: dict, exp2: dict, exp3: dict, exp4: dict):
     a1T_b1 = [b[1]["alpha"] if len(b) > 1 else np.nan for b in cr["exact_1T"]]
     a1R_b0 = [b[0]["alpha"] for b in cr["exact_1R"]]
     ax.plot(RL_d, a1T_b0, color="#1d4ed8", lw=2.2, label="Exact Bessel 1T (least damped)")
-    ax.plot(RL_d, a1T_b1, color="#1d4ed8", lw=1.2, ls="--", alpha=0.6, label="Exact Bessel 1T (2nd branch)")
+    ax.plot(RL_d, a1T_b1, color="#1d4ed8", lw=1.2, ls="--", alpha=0.55, label="Exact Bessel 1T (2nd branch)")
     ax.plot(RL_d, a1R_b0, color="#dc2626", lw=2.2, label="Exact Bessel 1R (least damped)")
     p1T_x, p1T_y, p1R_x, p1R_y = [], [], [], []
     for tag, d in cr["pde"].items():
-        if d["nr"] == 14:
-            if d["mode"] == "1T":
-                p1T_x.append(d["R_L"]); p1T_y.append(d["alpha_pde"])
-            else:
-                p1R_x.append(d["R_L"]); p1R_y.append(d["alpha_pde"])
-    ax.scatter(p1T_x, p1T_y, color="#1d4ed8", s=45, zorder=5, edgecolors="white", lw=0.8, label="3D PR PDE 1T (nr=14)")
-    ax.scatter(p1R_x, p1R_y, color="#dc2626", marker="s", s=42, zorder=5, edgecolors="white", lw=0.8, label="3D PR PDE 1R (nr=14)")
-    d28_1T = cr["pde"]["e1d_1T_RL090_nr28"]
-    ax.scatter([d28_1T["R_L"]], [d28_1T["alpha_pde"]], color="#111827", marker="*", s=95, zorder=6, label="3D PR PDE 1T (nr=28)")
+        if d["mode"] == "1T" and d["nr"] == 14:
+            p1T_x.append(d["R_L"]); p1T_y.append(d["alpha_bare_sub"])
+        elif d["mode"] == "1R" and d["nr"] == 40:
+            p1R_x.append(d["R_L"]); p1R_y.append(d["alpha_bare_sub"])
+    ax.scatter(p1T_x, p1T_y, color="#1d4ed8", s=46, zorder=5, edgecolors="white", lw=0.8, label="PDE 1T bare-sub (nr=14)")
+    ax.scatter(p1R_x, p1R_y, color="#dc2626", marker="s", s=42, zorder=5, edgecolors="white", lw=0.8, label="PDE 1R bare-sub (nr=40)")
+    d40_1T = cr["pde"]["e1d_1T_RL090_nr40"]
+    ax.scatter([d40_1T["R_L"]], [d40_1T["alpha_bare_sub"]], color="#111827", marker="*", s=95, zorder=6, label="PDE 1T bare-sub (nr=40)")
     ax.set_xlabel("Wall-Liner Linear Resistance R_L")
-    ax.set_ylabel("Linear Decay Rate alpha")
+    ax.set_ylabel("Bare-Subtracted Linear Decay Rate alpha")
     ax.set_ylim(-0.42, 0.02)
-    ax.set_title("(c) 3D Supercritical Lined-Duct Cremer EP")
-    ax.grid(True, alpha=0.25); ax.legend(loc="lower right", fontsize=7.3, framealpha=0.92)
+    ax.set_title("(c) 3D Supercritical Lined-Duct Cremer EP (Bare-Sub)")
+    ax.grid(True, alpha=0.25); ax.legend(loc="lower right", fontsize=7.0, framealpha=0.92)
 
     fig.tight_layout()
     fig.savefig(RES_DIR / "fig_exp025_multisp_pr_cremer.png", dpi=180)
     plt.close(fig)
 
-    # ---- Figure 2: Binary Mixing, Radial Fuel-Film Stratification & Grid/Limiter Convergence ----
-    fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.6))
+    # ---- Figure 2: Binary Mixing, Fuel-Film Cooling, Real-Gas Shift & C1/M1 Radial/Limiter Audit ----
+    fig, axes = plt.subplots(1, 3, figsize=(15.6, 4.7))
     # Panel 2a: Fuel-Film Wall Cooling & Radial Sound-Speed Inversion
     ax = axes[0]
     b_keys_2a = ["b48_ideal_dY00_n50", "b48_ideal_dY14_n50", "b48_pr200_dY07_n50", "b48_pr200_dY14_n50", "b48_pr250_dY14_n50", "b48_pr400_dY14_n50"]
@@ -2221,116 +2612,125 @@ def make_figures(exp1: dict, bases: dict, exp2: dict, exp3: dict, exp4: dict):
     ax.set_title("(a) Radial Fuel-Film Cooling & Sound-Speed Inversion")
     ax.grid(True, axis="y", alpha=0.25); ax.legend(loc="upper left", framealpha=0.92)
 
-    # Panel 2b: Real-Gas & Stratification 1T Stability Map (n=0.50) + k_ij
+    # Panel 2b: Real-Gas & Stratification 1T Stability Map (nr=14 testbed + nr=20 C1 honest markers!)
     ax = axes[1]
     k_2b = ["e2b_ideal_dY00_n50", "e2b_ideal_dY14_n50", "e2b_pr400_dY14_n50", "e2b_pr250_dY14_n50",
-            "e2b_pr200_dY07_n50", "e2b_pr200_dY14_n50", "e2b_pr200_k10_dY14"]
-    l_2b = ["Ideal\ndY=0", "Ideal\ndY=0.14", "pr400\ndY=0.14", "pr250\ndY=0.14", "pr200\ndY=0.07", "pr200\ndY=0.14", "pr200 k10\ndY=0.14"]
+            "e2b_pr200_dY14_n50", "e2b_r20_ideal_dY14_n25", "e2b_r20_pr200_dY14_n25"]
+    l_2b = ["Ideal\ndY=0", "Ideal\ndY=0.14", "pr400\ndY=0.14", "pr250\ndY=0.14", "pr200\ndY=0.14", "nr20 Id\nn=0.25", "nr20 PR\nn=0.25"]
     a_2b = [exp2[k]["alpha"] for k in k_2b]
     cols_2b = ["#dc2626" if v > 0 else "#2563eb" for v in a_2b]
     x2b = np.arange(len(k_2b))
-    bars_2b = ax.bar(x2b, a_2b, 0.62, color=cols_2b, alpha=0.88)
-    # Explicitly hatch pr200 dY=0.07 (unsteady axisymmetric base, rhs=3.08)
-    bars_2b[4].set_hatch("//"); bars_2b[4].set_edgecolor("#111827"); bars_2b[4].set_alpha(0.68)
+    bars_2b = ax.bar(x2b, a_2b, 0.60, color=cols_2b, alpha=0.88)
+    bars_2b[5].set_edgecolor("#111827"); bars_2b[6].set_edgecolor("#111827")
+    ax.axvline(4.5, color="#6b7280", ls="--", lw=1.0)
     ax.axhline(0.0, color="#111827", lw=1.1)
     for i_, v in enumerate(a_2b):
         va = "bottom" if v >= 0 else "top"
-        off = 0.0005 if v >= 0 else -0.0005
-        lbl_v = f"{v:+.4f}\n(unsteady*)" if i_ == 4 else f"{v:+.4f}"
-        ax.text(i_, v + off, lbl_v, ha="center", va=va, fontsize=7.3)
-    ax.set_xticks(x2b); ax.set_xticklabels(l_2b, fontsize=7.8)
+        off = 0.0006 if v >= 0 else -0.0006
+        ax.text(i_, v + off, f"{v:+.4f}", ha="center", va=va, fontsize=7.2)
+    ax.set_xticks(x2b); ax.set_xticklabels(l_2b, fontsize=7.5)
     ax.set_ylabel("Linear 1T Growth Rate alpha_1T")
-    ax.set_ylim(min(a_2b) - 0.006, max(a_2b) + 0.008)
-    ax.set_title("(b) Supercritical Fuel-Film 1T Hopf Flip (n_rxn = 0.50)")
+    ax.set_ylim(min(a_2b) - 0.008, max(a_2b) + 0.008)
+    ax.set_title("(b) Real-Gas 1T Destabilization (nr=14 n=0.50 | nr=20 n=0.25)")
     ax.grid(True, axis="y", alpha=0.25)
 
-    # Panel 2c: Grid & 3-Limiter Convergence Audit (Ideal vs pr200_dY14_n50)
+    # Panel 2c: Limiter-Invariant Real-Gas Shift Delta alpha + C1 Radial Check (M1 & C1)
     ax = axes[2]
-    g_lbls = ["48xs\nvan Albada", "64xs\nvan Albada", "48xs\nvan Leer*", "48xs\nminmod", "48xs nth=60\nvan Albada"]
+    g_lbls = ["48x14\nvA", "64x14\nvA", "48x14\nVL*", "48x14\nmm", "48x20\nn=0.25", "48x20\nn=0.50*"]
     a_pr = [exp2["e2b_pr200_dY14_n50"]["alpha"], exp2["e2b_64_pr200_dY14"]["alpha"],
             exp2["e2b_vl_pr200_dY14"]["alpha"], exp2["e2b_mm_pr200_dY14"]["alpha"],
-            exp2["e2b_nth60_pr200_dY14"]["alpha"]]
+            exp2["e2b_r20_pr200_dY14_n25"]["alpha"], exp2["e2b_r20_pr200_dY14_n50"]["alpha"]]
     a_id = [exp2["e2b_ideal_dY14_n50"]["alpha"], exp2["e2b_64_ideal_dY14"]["alpha"],
-            exp2["e2b_vl_ideal_dY14"]["alpha"], exp2["e2b_mm_ideal_dY14"]["alpha"], np.nan]
+            exp2["e2b_vl_ideal_dY14"]["alpha"], exp2["e2b_mm_ideal_dY14"]["alpha"],
+            exp2["e2b_r20_ideal_dY14_n25"]["alpha"], exp2["e2b_r20_ideal_dY14_n50"]["alpha"]]
     xg = np.arange(len(g_lbls))
     ax.plot(xg, a_pr, "o-", color="#dc2626", lw=2.0, ms=6, label="pr200 dY=0.14 (real gas)")
-    ax.plot(xg[:4], a_id[:4], "s--", color="#2563eb", lw=2.0, ms=6, label="Ideal dY=0.14")
+    ax.plot(xg, a_id, "s--", color="#2563eb", lw=2.0, ms=6, label="Ideal dY=0.14")
     ax.axhline(0.0, color="#111827", lw=1.0)
-    for i_ in range(4):
+    for i_ in range(len(g_lbls)):
         da = a_pr[i_] - a_id[i_]
-        ax.annotate(f"da={da:+.4f}", (xg[i_], 0.5 * (a_pr[i_] + a_id[i_])),
-                    textcoords="offset points", xytext=(0, 2), ha="center", fontsize=7.5, color="#374151")
-    ax.set_xticks(xg); ax.set_xticklabels(g_lbls, fontsize=7.8)
+        ax.annotate(f"{da:+.3f}", (xg[i_], 0.5 * (a_pr[i_] + a_id[i_])),
+                    textcoords="offset points", xytext=(0, 3), ha="center", fontsize=7.2, color="#374151")
+    ax.set_xticks(xg); ax.set_xticklabels(g_lbls, fontsize=7.6)
     ax.set_ylabel("Linear 1T Growth Rate alpha_1T")
-    ax.set_ylim(-0.036, 0.009)
-    ax.set_title("(c) Grid & 3-Limiter Convergence of Real-Gas Shift")
-    ax.grid(True, alpha=0.25); ax.legend(loc="lower left", fontsize=7.6, framealpha=0.92)
+    ax.set_ylim(min(a_id) - 0.008, max(a_pr) + 0.012)
+    ax.set_title("(c) Limiter/Grid Shift Delta alpha & nr=20 Unsteady Base*")
+    ax.grid(True, alpha=0.25); ax.legend(loc="upper left", fontsize=7.4, framealpha=0.92)
 
     fig.tight_layout()
     fig.savefig(RES_DIR / "fig_exp025_binary_film_hopf.png", dpi=180)
     plt.close(fig)
 
-    # ---- Figure 3: Hot-Bell Wall-Liner Cremer Optimum, Nonlinear Quench & Stochastic Ensembles ----
-    fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.6))
-    # Panel 3a: Hot-Bell Cremer R_L Curve + Film-Cooling Detuning vs Retuning
+    # ---- Figure 3: Branch-Resolved t=40 Hot-Bell Cremer, Cd_L & t=110 Bombs, & True CRN n=8 t=140 Ensembles ----
+    fig, axes = plt.subplots(1, 3, figsize=(15.6, 4.7))
+    # Panel 3a: Branch-Resolved t=40 Hot-Bell Cremer (1T band vs upper branch vs 1T1L w~2.42, C2 & m12 fixed!)
     ax = axes[0]
-    rls = [0.015, 0.030, 0.055, 0.085, 0.130, 0.220]
-    a_cr = [exp3[f"e3a_cremer_RL{int(r*1000):03d}"]["alpha"] for r in rls]
-    ax.plot(rls, a_cr, "o-", color="#1d4ed8", lw=2.2, ms=6, label="Retuned 1% wall liner (c_wall)")
+    rls = [0.015, 0.030, 0.040, 0.055, 0.065, 0.075, 0.085, 0.130, 0.220]
+    a_1T_br, a_up_br, a_1T1L_br = [], [], []
+    for r in rls:
+        d = exp3[f"e3a_cremer_RL{int(r*1000):03d}"]
+        b1t = d.get("branch_1T")
+        bup = d.get("branch_upper")
+        b1l = d.get("branch_1T1L")
+        a_1T_br.append(b1t["alpha"] if b1t else np.nan)
+        a_up_br.append(bup["alpha"] if bup else np.nan)
+        a_1T1L_br.append(b1l["alpha"] if b1l else np.nan)
+    ax.plot(rls, a_1T_br, "o-", color="#1d4ed8", lw=2.1, ms=5.5, label="1T branch (w~1.54-1.70)")
+    ax.plot(rls, a_up_br, "^--", color="#7c3aed", lw=1.5, ms=5.0, label="Upper coupled branch (w~1.84)")
+    ax.plot(rls, a_1T1L_br, "s:", color="#d97706", lw=1.7, ms=4.8, label="1T1L residual (w~2.42)")
     a_bare_head = exp2["e2b_pr200_dY14_n50"]["alpha"]
-    ax.axhline(a_bare_head, color="#dc2626", ls=":", lw=1.6, label=f"Bare pr200_dY14 ({a_bare_head:+.4f})")
-    ax.axhline(exp3["e3b_cav5_baf_1T_lin"]["alpha"], color="#059669", ls="--", lw=1.6, label="5% faceplate cav + 5 baffles")
-    # Overlay naive uncooled-core-tuned points at RL=0.025 and RL=0.085
-    ax.scatter([0.025, 0.085],
-               [exp3["e3b_detune_narrow_naive"]["alpha"], exp3["e3b_detune_cremer_naive"]["alpha"]],
-               color="#f59e0b", marker="D", s=58, zorder=6, edgecolors="#111827", lw=0.7,
-               label="Uncooled-tuned (detuned)")
-    ax.scatter([0.025, 0.085],
-               [exp3["e3b_detune_narrow_retuned"]["alpha"], exp3["e3b_detune_cremer_retuned"]["alpha"]],
-               color="#10b981", marker="^", s=62, zorder=6, edgecolors="#111827", lw=0.7,
-               label="Wall-retuned (c_wall)")
+    ax.axhline(a_bare_head, color="#dc2626", ls=":", lw=1.4, label=f"Bare 1T ({a_bare_head:+.4f})")
+    cav_b1t = exp3["e3b_cav5_baf_1T_lin"].get("branch_1T")
+    a_cav_1t = cav_b1t["alpha"] if cav_b1t else exp3["e3b_cav5_baf_1T_lin"]["alpha"]
+    ax.axhline(a_cav_1t, color="#059669", ls="--", lw=1.5, label=f"5% cav+5 baf 1T ({a_cav_1t:+.3f})")
+    # Mark core-tuned detuning point (M5)
+    core_b1t = exp3["e3b_detune_cremer_core"].get("branch_1T")
+    a_core = core_b1t["alpha"] if core_b1t else exp3["e3b_detune_cremer_core"]["alpha"]
+    ax.scatter([0.085], [a_core], color="#ef4444", marker="D", s=54, zorder=6, edgecolors="#111827", lw=0.7,
+               label=f"Core-tuned c_core ({a_core:+.3f})")
     ax.set_xlabel("Wall-Liner Resistance R_L")
-    ax.set_ylabel("Least-Damped 1T Growth Rate alpha")
-    ax.set_title("(a) Hot-Bell Cremer Optimum & Film-Cooling Detuning")
-    ax.grid(True, alpha=0.25); ax.legend(loc="lower right", fontsize=7.3, framealpha=0.92)
+    ax.set_ylabel("Branch-Resolved Growth Rate alpha (t=40)")
+    ax.set_title("(a) Branch-Resolved Hot-Bell Cremer & 1T1L Mode (t=40)")
+    ax.grid(True, alpha=0.25); ax.legend(loc="lower right", fontsize=6.7, framealpha=0.92)
 
-    # Panel 3b: Nonlinear Bomb Shootout (A0=0.08 & 0.14, t=55)
+    # Panel 3b: Extended t=110 Nonlinear Bombs & Orifice-Drag Cd_L Sensitivity (M3 & M4!)
     ax = axes[1]
     nl_series = [
-        ("e3c_nl_bare_1T_A08",     "Bare 1T (A0=8%)",         "#dc2626", "-",  2.0),
-        ("e3c_nl_cav5_baf_1T_A08", "5% Cav + 5 Baf (A0=8%)",  "#059669", "--", 1.8),
-        ("e3c_nl_liner1_1T_A08",   "1% Wall Liner (A0=8%)",   "#1d4ed8", "-",  2.0),
-        ("e3c_nl_liner1_1T_A14",   "1% Wall Liner (A0=14%)",  "#1d4ed8", ":",  1.8),
-        ("e3c_nl_dual_1T_A08",     "Dual 1% Liner 1T (8%)",   "#7c3aed", "-.", 1.8),
-        ("e3c_nl_dual_1R_A08",     "Dual 1% Liner 1R (8%)",   "#d97706", "-",  1.6),
+        ("e3c_nl_bare_1T_A08",       "Bare 1T (t=110, growing)",   "#dc2626", "-",  2.0),
+        ("e3c_nl_cav5_baf_1T_A08",   "5% Cav + 5 Baf (t=110)",     "#059669", "--", 1.9),
+        ("e3c_nl_liner1_cd050_A08",  "1% Liner Cd=0.50 (C_D=1.0)", "#1d4ed8", "-",  2.0),
+        ("e3c_nl_liner1_cd100_A08",  "1% Liner Cd=1.00 (C_D=0.71)","#2563eb", "-.", 1.7),
+        ("e3c_nl_liner1_cd139_A08",  "1% Liner Cd=1.39 (C_D=0.60)","#7c3aed", ":",  1.8),
+        ("e3c_nl_liner1_cd200_A08",  "1% Liner Cd=2.00 (C_D=0.50)","#d97706", "-",  1.5),
     ]
     for k_, lbl_, col_, ls_, lw_ in nl_series:
         pl = exp3[k_]["_plot"]
         ax.semilogy(pl["t"], np.maximum(pl["rms_pct"], 1e-4), color=col_, ls=ls_, lw=lw_, label=lbl_)
     ax.set_xlabel("Time t")
     ax.set_ylabel("Chamber Pressure RMS p'/p_bar (%)")
-    ax.set_ylim(1e-3, 30.0)
-    ax.set_title("(b) Baffle-Free Wall-Liner Nonlinear Bomb Quench")
-    ax.grid(True, which="both", alpha=0.22); ax.legend(loc="lower left", fontsize=7.3, framealpha=0.92)
+    ax.set_ylim(2e-3, 30.0)
+    ax.set_title("(b) Nonlinear Bomb Quench (t=110) & Orifice Drag Cd_L")
+    ax.grid(True, which="both", alpha=0.22); ax.legend(loc="lower left", fontsize=6.9, framealpha=0.92)
 
-    # Panel 3c: Matched CRN 3-Seed t=80 Stationary Stochastic Ensembles
+    # Panel 3c: True Fixed-dt CRN n=8 t=140 Stochastic Ensembles (Late Window [80, 140], M6 & m12!)
     ax = axes[2]
     ens = exp4["ensembles"]
     ekeys = ["bare_pr200_dY14", "cav5_baf_retuned", "liner1_retuned", "liner_dual_1pct"]
-    elbls = ["Bare\npr200 dY14", "5% Faceplate\nCav + 5 Baf", "Baffle-Free\n1% Wall Liner", "Baffle-Free\nDual 1% Liner"]
-    means = [ens[k]["rms_mean_pct"] for k in ekeys]
-    stds = [ens[k]["rms_std_pct"] for k in ekeys]
+    elbls = ["Bare (n=8)\nnon-stat.", "5% Cav+5 Baf\n(n=8)", "1% Liner\n(n=8)", "Dual 1% Liner\n(n=3)"]
+    means = [ens[k]["rms_late_mean_pct"] for k in ekeys]
+    stds = [ens[k]["rms_late_std_pct"] for k in ekeys]
     cols_e = ["#dc2626", "#059669", "#1d4ed8", "#7c3aed"]
     xe = np.arange(len(ekeys))
     ax.bar(xe, means, 0.56, yerr=stds, capsize=5, color=cols_e, alpha=0.84, edgecolor="#111827", lw=0.7)
     for i_, k in enumerate(ekeys):
-        for s_i, sv in enumerate(ens[k]["rms_vals_pct"]):
-            ax.scatter([i_ + (s_i - 1) * 0.11], [sv], color="#111827", s=24, zorder=5)
-        ax.text(i_, means[i_] + stds[i_] + 0.15, f"{means[i_]:.2f}+/-{stds[i_]:.2f}%", ha="center", va="bottom", fontsize=7.8)
-    ax.set_xticks(xe); ax.set_xticklabels(elbls, fontsize=8.0)
-    ax.set_ylabel("Stationary RMS p'/p_bar (%, t in [20, 80])")
-    ax.set_ylim(0, max(m + s for m, s in zip(means, stds)) * 1.25)
-    ax.set_title("(c) Matched CRN 3-Seed Stochastic Ensembles (sigma=0.002)")
+        vals_k = ens[k]["rms_late_vals_pct"]
+        offs = np.linspace(-0.16, 0.16, len(vals_k))
+        ax.scatter(i_ + offs, vals_k, color="#111827", s=18, zorder=5, alpha=0.85)
+        ax.text(i_, means[i_] + stds[i_] + 0.16, f"{means[i_]:.2f}+/-{stds[i_]:.2f}%", ha="center", va="bottom", fontsize=7.6)
+    ax.set_xticks(xe); ax.set_xticklabels(elbls, fontsize=7.8)
+    ax.set_ylabel("Late-Window RMS p'/p_bar (%, t in [80, 140])")
+    ax.set_ylim(0, max(m + s for m, s in zip(means, stds)) * 1.28)
+    ax.set_title("(c) Fixed-dt CRN Stochastic Ensembles (t=140, sigma=0.002)")
     ax.grid(True, axis="y", alpha=0.25)
 
     fig.tight_layout()
@@ -2341,7 +2741,7 @@ def make_figures(exp1: dict, bases: dict, exp2: dict, exp3: dict, exp4: dict):
 def main():
     t_start = time.perf_counter()
     load_c_multisp_lib()
-    print(f"Entry 025 | KERNEL_SHA={get_kernel_sha()} | PHYSICS_CACHE_SHA={get_physics_cache_sha()}", flush=True)
+    print(f"Entry 025 (Hardened) | KERNEL_SHA={get_kernel_sha()} | PHYSICS_CACHE_SHA={get_physics_cache_sha()}", flush=True)
 
     exp1 = run_exp1()
     bases, exp2, exp3, exp4 = run_exp2_3_4()

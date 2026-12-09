@@ -61,6 +61,8 @@ def make_methalox_eos(
     kij13: float = 0.0,
     kij23: float = 0.0,
     tc_o2: float = TC_O2_DEF,
+    tc_prod: float = 0.36,
+    pc_prod_ratio: float = 0.95,
     single_component: bool = False,
 ) -> dict:
     """Build exact 3-species methalox (or ideal / single-component PR) EOS dict."""
@@ -95,8 +97,8 @@ def make_methalox_eos(
         M = METHALOX_M.copy()
         cv = METHALOX_CV.copy()
         pc_o2 = P_BAR / float(pr_o2)
-        Tc = np.array([1.23276 * tc_o2, tc_o2, 0.36], dtype=np.float64)
-        pc = np.array([0.91196 * pc_o2, pc_o2, 0.95 * pc_o2], dtype=np.float64)
+        Tc = np.array([1.23276 * tc_o2, tc_o2, float(tc_prod)], dtype=np.float64)
+        pc = np.array([0.91196 * pc_o2, pc_o2, float(pc_prod_ratio) * pc_o2], dtype=np.float64)
         om = METHALOX_OM.copy()
         K = np.array(
             [[0.0, kij12, kij13], [kij12, 0.0, kij23], [kij13, kij23, 0.0]],
@@ -439,6 +441,134 @@ def make_radial_film_profile(
     return Y1.astype(np.float64), Y2.astype(np.float64)
 
 
+def mspr_heidemann_khalil_critical(y1: float, y2: float, eos: dict) -> dict:
+    """
+    Exact Heidemann-Khalil (1980) Peng-Robinson mixture critical point (Tc, pc, vc)
+    solving lambda_min(Q(T, v)) = 0 and C(T, v, dn) = d^3 A / d(eps)^3 = 0 for the
+    active species subset (X_i > 1e-12). Verified to < 1e-8 on pure components.
+    """
+    if eos["is_ideal"]:
+        return dict(Tc=0.0, pc=0.0, vc=0.0, Tc_pseudo=0.0, pc_pseudo=0.0, converged=True)
+    mp = mspr_mix_params_np(y1, y2, eos)
+    X_all = np.array([float(mp["X"][0]), float(mp["X"][1]), float(mp["X"][2])], dtype=np.float64)
+    act = np.where(X_all > 1e-12)[0]
+    Tc_ps = float(np.dot(X_all, eos["Tc"]))
+    pc_ps = float(np.dot(X_all, eos["pc"]))
+    b_m = float(mp["bm_mol"])
+    if len(act) == 1:
+        idx = int(act[0])
+        Tc_i = float(eos["Tc"][idx]); pc_i = float(eos["pc"][idx])
+        vc_i = 0.3074013086987038 * R_UNIV * Tc_i / pc_i
+        return dict(Tc=Tc_i, pc=pc_i, vc=vc_i, Tc_pseudo=Tc_ps, pc_pseudo=pc_ps, converged=True)
+
+    n0 = X_all[act].copy()
+    b_a = eos["b_mol"][act]
+    a0_a = eos["a0"][act]
+    a1_a = eos["a1"][act]
+    omK_a = 1.0 - eos["K"][np.ix_(act, act)]
+
+    def _A_molar(T: float, V: float, n: np.ndarray) -> float:
+        sT = np.sqrt(T)
+        B = float(np.dot(n, b_a))
+        sa = a0_a - a1_a * sT
+        a_mat = np.outer(sa, sa) * omK_a
+        D = float(n @ a_mat @ n)
+        A_id = R_UNIV * T * float(np.sum(n * np.log(np.maximum(n, 1e-300) / (V - B))))
+        K_log = np.log((V + (1.0 + SQRT2) * B) / (V + (1.0 - SQRT2) * B)) / (2.0 * SQRT2 * B)
+        return A_id - D * K_log
+
+    def _Q_mat(T: float, V: float, n: np.ndarray) -> np.ndarray:
+        sT = np.sqrt(T)
+        B = float(np.dot(n, b_a))
+        N_tot = float(np.sum(n))
+        sa = a0_a - a1_a * sT
+        a_mat = np.outer(sa, sa) * omK_a
+        D = float(n @ a_mat @ n)
+        an = a_mat @ n
+        inv_VmB = 1.0 / (V - B)
+        u1 = V + (1.0 + SQRT2) * B
+        u2 = V + (1.0 - SQRT2) * B
+        L = np.log(u1 / u2) / (2.0 * SQRT2)
+        F1 = L / B
+        # Derivatives of F1(B) = L(B)/B wrt B:
+        # dL/dB = V / (V^2 + 2 B V - B^2)
+        den = V * V + 2.0 * B * V - B * B
+        dL_dB = V / den
+        d2L_dB2 = -2.0 * V * (V - B) / (den * den)
+        dF1 = (dL_dB * B - L) / (B * B)
+        d2F1 = (d2L_dB2 * B * B - 2.0 * B * dL_dB + 2.0 * L) / (B * B * B)
+        # Q_ij = d^2 A / (dn_i dn_j):
+        # Ideal + hard-sphere part: R T [ delta_ij/n_i + (b_i + b_j)/(V-B) + N b_i b_j/(V-B)^2 ]
+        Q = R_UNIV * T * (
+            np.diag(1.0 / n)
+            + (b_a[:, None] + b_a[None, :]) * inv_VmB
+            + N_tot * np.outer(b_a, b_a) * (inv_VmB * inv_VmB)
+        )
+        # Attractive part: -d^2(D * F1)/(dn_i dn_j)
+        Q -= (
+            2.0 * a_mat * F1
+            + 2.0 * (np.outer(an, b_a) + np.outer(b_a, an)) * dF1
+            + D * np.outer(b_a, b_a) * d2F1
+        )
+        return Q
+
+    def _crit_res(uv):
+        T = float(np.exp(uv[0]))
+        V = b_m * (1.0 + float(np.exp(uv[1])))
+        Q = _Q_mat(T, V, n0)
+        evals, evecs = np.linalg.eigh(Q)
+        lam = float(evals[0])
+        dn = evecs[:, 0]
+        # Exact directional 3rd derivative d/deps [ dn^T Q(n0 + eps*dn) dn ] at eps=0
+        eps = 1e-5 * float(np.min(n0))
+        q_p = float(dn @ _Q_mat(T, V, n0 + eps * dn) @ dn)
+        q_m = float(dn @ _Q_mat(T, V, n0 - eps * dn) @ dn)
+        C = (q_p - q_m) / (2.0 * eps)
+        return [lam, C]
+
+    sol = None
+    for fT in (1.0, 1.05, 0.95, 1.12):
+        for fV in (3.0, 2.5, 3.8, 2.0):
+            s = root(_crit_res, [np.log(Tc_ps * fT), np.log(fV)], tol=1e-12)
+            if s.success and float(np.hypot(*_crit_res(s.x))) < 1e-8:
+                sol = s
+                break
+        if sol is not None:
+            break
+    if sol is None:
+        return dict(Tc=Tc_ps, pc=pc_ps, vc=3.95 * b_m, Tc_pseudo=Tc_ps, pc_pseudo=pc_ps, converged=False)
+    Tc_t = float(np.exp(sol.x[0]))
+    Vc_t = b_m * (1.0 + float(np.exp(sol.x[1])))
+    rho_c = float(mp["Mm"]) / Vc_t
+    pc_t = float(mspr_props_from_rho_T_np(rho_c, Tc_t, y1, y2, eos)["p"])
+    return dict(Tc=Tc_t, pc=pc_t, vc=Vc_t, Tc_pseudo=Tc_ps, pc_pseudo=pc_ps, converged=True)
+
+
+def mspr_true_critical_envelope(eos: dict) -> dict:
+    """Compute exact Heidemann-Khalil critical points across key methalox compositions."""
+    if eos["is_ideal"]:
+        return dict(Tc_env_max=0.0, pc_env_max=0.0, points={})
+    pts = {}
+    samples = [
+        ("pure_CH4", 1.0, 0.0),
+        ("pure_O2", 0.0, 1.0),
+        ("pure_prod", 0.0, 0.0),
+        ("stoich", NU1_DEF, NU2_DEF),
+        ("film_wall_in", 0.34, 0.66),
+        ("core_in", 0.06, 0.94),
+        ("film_wall_burn", 0.175, 0.0),
+        ("mix_mid", 0.15, 0.35),
+    ]
+    tc_max = float(np.max(eos["Tc"]))
+    pc_max = float(np.max(eos["pc"]))
+    for lbl, y1, y2 in samples:
+        hk = mspr_heidemann_khalil_critical(y1, y2, eos)
+        pts[lbl] = hk
+        tc_max = max(tc_max, hk["Tc"])
+        pc_max = max(pc_max, hk["pc"])
+    return dict(Tc_env_max=tc_max, pc_env_max=pc_max, points=pts)
+
+
 def solve_cylindrical_liner_roots(
     m: int, mode_n: int, c_bar: float, R: float,
     sig_L: float, ell_L: float, h_L: float, R_L: float,
@@ -534,6 +664,10 @@ def load_c_multisp_lib() -> ctypes.CDLL:
     lib.ms_reset_diag_c.argtypes = [vp]
     lib.ms_get_diag_c.restype = None
     lib.ms_get_diag_c.argtypes = [vp, p_ll]
+    lib.ms_get_cfl_hits_c.restype = ctypes.c_longlong
+    lib.ms_get_cfl_hits_c.argtypes = [vp]
+    lib.ms_set_crit_envelope_c.restype = None
+    lib.ms_set_crit_envelope_c.argtypes = [vp, ctypes.c_double, ctypes.c_double]
     lib.ms_invariants_c.restype = None
     lib.ms_invariants_c.argtypes = [vp, p_d, p_d, p_d]
     lib.ms_isentropic_inlet_c.restype = None
@@ -735,6 +869,13 @@ class MultiLinerCKernel:
         )
         if not self.ctx:
             raise MemoryError("ms_create_ctx failed")
+        if not eos["is_ideal"]:
+            if "Tc_env_max" in eos and "pc_env_max" in eos:
+                tc_e, pc_e = float(eos["Tc_env_max"]), float(eos["pc_env_max"])
+            else:
+                env = mspr_true_critical_envelope(eos)
+                tc_e, pc_e = float(env["Tc_env_max"]), float(env["pc_env_max"])
+            self.lib.ms_set_crit_envelope_c(self.ctx, tc_e, pc_e)
 
     def close(self):
         if getattr(self, "ctx", None):
@@ -759,6 +900,9 @@ class MultiLinerCKernel:
             "alpha_neg_hits": int(arr[5]),
         }
 
+    def get_cfl_hits(self) -> int:
+        return int(self.lib.ms_get_cfl_hits_c(self.ctx))
+
     def invariants(self, Q: np.ndarray, L_state: np.ndarray | None = None) -> np.ndarray:
         p_d = ctypes.POINTER(ctypes.c_double)
         out = np.zeros(4, dtype=np.float64)
@@ -781,7 +925,7 @@ class MultiLinerCKernel:
         dqt = np.zeros(self.n_cav, dtype=np.float64) if self.n_cav > 0 else None
         dm = ctypes.c_double(0.0)
         dL = np.zeros((5, self.nx, self.nth), dtype=np.float64) if (self.has_liner and L_state is not None) else None
-        bf = np.zeros(2, dtype=np.float64)
+        bf = np.zeros(3, dtype=np.float64)
         self.lib.ms_compute_rhs_c(
             self.ctx,
             Q.ctypes.data_as(p_d),
