@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Open-Notebook Science Log — marcelolx/math</title>
-  <meta name="description" content="Progress log from marcelolx/math: 30 verified numerical physics & engineering entries, 21 independent cross-model peer reviews, and 3 synthesis monographs." />
+  <meta name="description" content="Progress log from marcelolx/math: 31 verified numerical physics & engineering entries, 22 independent cross-model peer reviews, and 3 synthesis monographs." />
   <style>
     :root {
       --bg: #faf9f6;
@@ -221,6 +221,7 @@
     <div class="nav">
       <a class="brand" href="./">marcelolx / math</a>
       <div class="nav-links">
+        <a href="#milestone-18">Milestone 18</a>
         <a href="#milestone-17">Milestone 17</a>
         <a href="#milestone-16">Milestone 16</a>
         <a href="#milestone-15">Milestone 15</a>
@@ -247,17 +248,49 @@
 
   <main>
     <article>
-      <div class="meta">Progress Log &middot; Updated 2026-12-07 &middot; Open-Notebook Science</div>
-      <h1>30 Verified Entries, 21 Adversarial Peer Reviews, and What Broke Along the Way</h1>
+      <div class="meta">Progress Log &middot; Updated 2026-12-09 &middot; Open-Notebook Science</div>
+      <h1>31 Verified Entries, 22 Adversarial Peer Reviews, and What Broke Along the Way</h1>
       <p class="subtitle">
         An open, reproducible computational-physics notebook across rocket combustion, plasma nozzles, and renewable power grids—where every formula is cross-checked against PDEs, archived with independent audit receipts, and gated by automated repo checks.
       </p>
 
       <div class="stats">
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Research Tracks</span></div>
-        <div class="stat"><span class="stat-num">30</span><span class="stat-lbl">Verified Entries</span></div>
-        <div class="stat"><span class="stat-num">21</span><span class="stat-lbl">Peer Reviews</span></div>
+        <div class="stat"><span class="stat-num">31</span><span class="stat-lbl">Verified Entries</span></div>
+        <div class="stat"><span class="stat-num">22</span><span class="stat-lbl">Peer Reviews</span></div>
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Syntheses</span></div>
+      </div>
+
+      <h2 id="milestone-18">Milestone 18 Update: Binary Multi-Species Supercritical Peng&ndash;Robinson (LOX&ndash;CH4) Mixing Rules, Radial Fuel-Film Stratification &amp; Conserved Distributed Outer-Wall Acoustic Liners (<code>025</code>)</h2>
+      <p>
+        <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/entries/025-3d-multisp-pr-wall-liner.md">Entry <code>025</code></a> upgrades our 3D smooth-bell combustor to a zero-allocation <strong>7-equation 3-species van der Waals one-fluid Peng&ndash;Robinson (CH<sub>4</sub>/O<sub>2</sub>/products surrogate) + conserved distributed outer-wall acoustic liner C99 solver</strong> (<code>KERNEL_SHA = 9dcf994d6a77</code>, live <code>PHYSICS_CACHE_SHA = 998ef3a8c11dfdd2</code>, bit-exact deterministic JSON SHA-256 <code>41eb8b7a...</code>). Because &radic;<em>a<sub>i</sub></em>(<em>T</em>) is linear in &radic;<em>T</em>, both <em>e</em>(&rho;, <em>T</em>, <strong>Y</strong>) &rarr; <em>T</em> and <em>p</em>(&rho;, <em>T</em>, <strong>Y</strong>) &rarr; <em>T</em> invert in <strong>exact closed form</strong> (<code>0.00e+00</code>, zero Newton iterations), coupled with exact partial-specific enthalpy diffusion <strong>q</strong><sub>diff</sub> = &Sigma;<em>h<sub>a</sub></em><strong>J</strong><sub><em>a</em></sub> (Euler identity <code>0.00e+00</code>, C vs. Python <code>2.22&times;10<sup>&minus;15</sup></code>, verified to <code>&le; 8.5&times;10<sup>&minus;15</sup></code> against an independent 50-digit <code>mpmath</code> Helmholtz derivation in <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-22-rocket-025.md"><strong>Peer Review #22</strong></a>), exact 2D Newton ring-stratified isentropic injection (<code>3.55&times;10<sup>&minus;15</sup></code>), exact Heidemann&ndash;Khalil mixture critical envelope (<em>p</em><sub><em>c</em>,env</sub> = 0.4194 &lt; <em>p&#772;</em> = 0.80, strictly zero spinodal/clamp/chamber-subcritical hits across all runs), 10-config pure-NumPy RHS parity (<code>1.321&times;10<sup>&minus;14</sup></code>), and wavy-bell + active-liner conservation (<code>4.78&times;10<sup>&minus;15</sup></code> mass, <code>1.21&times;10<sup>&minus;15</sup></code> departed-<em>L<sub>z</sub></em> balance with inflow-only tangential zeroing). Hardened across all 21 Peer Review #22 checklist items (<strong>29 axisymmetric bases + 100+ 3D simulations</strong>), subtracting the explicit per-mode bare inviscid dissipation floor (<em>n<sub>r</sub></em> = 14&ndash;40) and clearing the opposite-phase 2nd Bessel&ndash;Helmholtz <em>1R</em> branch on late window [10, 24] resolves the audit&rsquo;s 17% <em>1R</em> mystery completely: the permeable-wall Riemann liner matches exact cylindrical Bessel&ndash;Helmholtz Cremer EP theory to <strong>0.15&ndash;1.72% (<em>1T</em>) and 0.10&ndash;0.33% (<em>1R</em> at <em>n<sub>r</sub></em> = 40; 0.82% at <em>n<sub>r</sub></em> = 28)</strong>, alongside 1D planar binary Thompson &Gscr;<sub>mix</sub> steepening (0.28&ndash;1.63%).
+      </p>
+      <figure>
+        <img src="assets/fig_exp025_multisp_pr_cremer.png" alt="Binary methalox Peng-Robinson Widom lines, 1D planar Thompson G_mix steepening across 5 mixtures, and bare-subtracted 3D cylindrical lined-duct Cremer EP verification for 1T and 1R" />
+        <figcaption>
+          <strong>Entry <code>025</code> (Exp 1, hardened per Peer Review #22):</strong> Multi-species Peng&ndash;Robinson Widom <em>c<sub>p</sub></em>/<em>c</em><sub><em>p</em>,ig</sub> lines at <em>p</em><sub><em>r</em>,O2</sub> = 2.0 including the intentional single-phase product surrogate <em>T</em><sub><em>c</em>,3</sub> = 0.36 (left), 1D planar binary Thompson &Gscr;<sub>mix</sub> steepening across 5 mixtures (0.28&ndash;1.63%, middle), and bare-subtracted 3D cylindrical lined-duct Cremer EP roots matching exact Bessel&ndash;Helmholtz theory to 0.15&ndash;1.72% (<em>1T</em>) and 0.10&ndash;0.33% (<em>1R</em> at <em>n<sub>r</sub></em> = 40, right).
+        </figcaption>
+      </figure>
+      <p>
+        Enriching the outer annulus in CH<sub>4</sub> (&Delta;<em>Y</em><sub>film</sub> = 0.14 at exact &Phi;<sub>glob</sub> = 1.0000) cools the wall <strong>&minus;21.3%</strong> (0.801 &rarr; 0.630), creates a <strong>+26.3% radial sound-speed inversion</strong> (<em>c</em><sub>core</sub> = 0.752 vs. <em>c</em><sub>wall</sub> = 0.950), and downshifts &omega;<sub>1T</sub> &minus;14.6% (1.920 &rarr; 1.641). Peer Review #22 caught a critical resolution trap (<code>C1</code>): at <em>n<sub>r</sub></em> = 14, bare inviscid <em>1R</em> numerical dissipation (&minus;0.0437) artificially suppressed an axisymmetric <em>1R</em> base oscillation at <em>n</em> = 0.50 that erupts at <em>n<sub>r</sub></em> = 20 and 28 (<code>osc = 26.5&ndash;35.9%</code>, unquenched even by a dual-band liner: 8.10%). Retracting &ldquo;radial film stabilizes <em>1R</em>&rdquo; and &ldquo;steady-base Hopf flip at <em>n</em> = 0.50&rdquo;, we confirm a strictly steady <em>n<sub>r</sub></em> = 20 base at <em>n</em> = 0.25 (<code>rhs = 3.10&times;10<sup>&minus;7</sup></code>, &Delta;&alpha; = +0.0184) and establish a <strong>limiter- and grid-invariant real-gas destabilizing shift &Delta;&alpha; = +0.0217 to +0.0227</strong> across <code>48xs</code>, <code>64xs</code>, <code>van_albada</code>, <code>van_leer</code>, and <code>minmod</code> (where <code>minmod</code> stays stable at &minus;0.00606), driven by a <strong>+61&ndash;63%</strong> jump in exact total-energy <em>1T</em>-projected Rayleigh driving &alpha;<sub>Ray,1T</sub> (with <em>k</em><sub>12</sub> = 0.10 shifting &minus;0.0003 to &minus;0.0011 and <code>use_hdiff = False</code> shifting +0.00075).
+      </p>
+      <figure>
+        <img src="assets/fig_exp025_binary_film_hopf.png" alt="Radial fuel-film cooling and +26.3 percent sound-speed inversion, real-gas 1T destabilization at nr=14 n=0.50 and steady nr=20 n=0.25, and limiter/grid shift audit showing invariant Delta_alpha" />
+        <figcaption>
+          <strong>Entry <code>025</code> (Exp 2, hardened per Peer Review #22):</strong> Radial fuel-film cooling and +26.3% sound-speed inversion (left), real-gas <em>1T</em> destabilization across <em>n<sub>r</sub></em> = 14 (<em>n</em> = 0.50) and strictly steady <em>n<sub>r</sub></em> = 20 (<em>n</em> = 0.25, middle), and 3-limiter / radial-refinement audit confirming invariant &Delta;&alpha; = +0.0217&ndash;+0.0227 (+0.0184 at <em>n<sub>r</sub></em> = 20, <em>n</em> = 0.25) while explicitly flagging unsteady <em>n</em> = 0.50 bases (right).
+        </figcaption>
+      </figure>
+      <p>
+        On the controlled <code>48&times;14</code> <em>1T</em>-only testbed, extending Exp 3A/3B to <em>t</em> = 40 with bound-rejecting 3-pair Matrix-Pencil and orthonormal axial projections overturned our initial short-window &ldquo;&minus;0.1774 / 1.46&times;&rdquo; Cremer peak (<code>C2</code>): the baffle-free 1.0% outer-wall liner (<strong>2.0&times; less open area</strong> than 5.0% faceplate cavities, not 5&times;) delivers window-robust <em>1T</em> damping (&minus;0.1443 at <em>R<sub>L</sub></em> = 0.075, &minus;0.1207 at 0.085; upper coupled &minus;0.1941 at 0.065 vs. 5% cav + 5 baf &minus;0.1084), <strong>but leaves a weakly damped <em>1T1L</em> residual (&omega; &approx; 2.42, &alpha; = &minus;0.014 to &minus;0.027 vs. &minus;0.0508 for cav5 + 5 baf)</strong> and loses <strong>&minus;56.5% <em>1T</em> damping (&minus;0.0525)</strong> if tuned to core sound speed <em>c</em><sub>core</sub> instead of film-cooled <em>c</em><sub>wall</sub> (while &plusmn;15% depth variation around <em>c</em><sub>wall</sub> retains 84.6&ndash;94.4% of <em>R<sub>L</sub></em> = 0.085). Extending nonlinear <em>A</em><sub>0</sub> = 8% bombs to <em>t</em> = 110 confirms bare never saturates (2.66 &rarr; 3.49%, <em>1T</em> 7.60 &rarr; 9.97%), while at <strong>matched sharp-edged <em>C<sub>D</sub></em> = 0.707 (<em>C</em><sub><em>d</em>,<em>L</em></sub> = 1.00)</strong> the 1% liner ties matched 5% cav + 5 baf at [50, 55] (0.0624% vs. 0.0631%, slopes &minus;0.0750 vs. &minus;0.0743) and both <em>C</em><sub><em>d</em>,<em>L</em></sub> = 0.50 and 1.00 quench monotonically to <strong>0.0074% / 0.0073%</strong> (<em>1T</em> = 0.0030%) by <em>t</em> = 110 (slower yet still quenching at <em>C<sub>D</sub></em> = 0.60/0.50: 0.094%/0.158% at <em>t</em> = 55; <em>k</em> = 0 shows non-oscillatory staircase decay, retracting &ldquo;+15&ndash;17% chug enhancement&rdquo;). Finally, true fixed-<em>dt</em> CRN <strong><em>n</em> = 8, <em>t</em> = 140 stochastic ensembles</strong> (exact 179,249 steps across all 27 runs, 0 CFL hits, &Gamma;<sub><em>w</em></sub> = 0.2239%, Brownian <code>2.10&times;10<sup>&minus;4</sup></code>) establish a decisive statistical ranking: <strong>5% Cav + 5 Baf (1.396 &plusmn; 0.090%, 6.23&times;&Gamma;<sub><em>w</em></sub>) &lt; 1% Wall Liner (1.811 &plusmn; 0.165%, 8.09&times;&Gamma;<sub><em>w</em></sub>) &lt; non-stationary Bare (3.772 &plusmn; 0.315%, 16.84&times;&Gamma;<sub><em>w</em></sub>)</strong> with <strong>8/8 paired wins</strong> on every comparison (<em>t</em>-<em>p</em> &le; 1.51&times;10<sup>&minus;4</sup>, exact Wilcoxon <em>p</em> = 0.0078), because the liner arrests <em>1T</em> (1.62%) while residual <em>1R</em> (1.54% vs. 1.01% with baffles + cavities) still mildly drifts on 5/8 seeds (and dual-band offers zero stochastic <em>1R</em> gain: 1.51%).
+      </p>
+      <figure>
+        <img src="assets/fig_exp025_wall_liner_quench_stoch.png" alt="Branch-resolved t=40 hot-bell Cremer and 1T1L residual mode, extended t=110 nonlinear bomb shootout across Cd_L orifice drag, and true fixed-dt CRN n=8 t=140 stochastic ensembles" />
+        <figcaption>
+          <strong>Entry <code>025</code> (Exp 3 &amp; 4, hardened per Peer Review #22):</strong> Branch-resolved <em>t</em> = 40 hot-bell Cremer <em>1T</em>, upper coupled, and weakly damped <em>1T1L</em> residual modes plus core-tuned <em>c</em><sub>core</sub> collapse (left), extended <em>t</em> = 110 nonlinear bomb quench across sharp-edged orifice drag <em>C</em><sub><em>d</em>,<em>L</em></sub> = 0.50&ndash;2.00 vs. unsaturated bare growth (middle), and true fixed-<em>dt</em> CRN <em>n</em> = 8, <em>t</em> = 140 stochastic ensembles (right).
+        </figcaption>
+      </figure>
+      <div class="callout">
+        <strong>Archived Audit Receipt &amp; Explicit Scope:</strong> Full verbatim audit archived at <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-22-rocket-025.md">Peer Review #22 (<code>025</code>, commit <code>cab765b</code>)</a> and synthesized in <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/SYNTHESIS.md">Law #28 &amp; Dead End #27</a>. Single-phase supercritical 3-species PR EOS (with intentional product surrogate <em>T</em><sub><em>c</em>,3</sub> = 0.36; effective near-Widom Pr<sub>eff</sub> &approx; 1.9&ndash;2.5), locally reacting adiabatic honeycomb liner without grazing-flow Ingard&ndash;Myers mean-shear impedance shifts, and controlled <code>48&times;14</code> <em>1T</em>-only testbed for Exp 3&ndash;4.
       </div>
 
       <h2 id="milestone-17">Milestone 17 Update: Passive &amp; Active Feed-Line Accumulator (Pogo Suppressor) for Thermal-Preheating <em>k</em> = 0 Chugging &amp; Stochastic Resonance (<code>024</code>)</h2>
@@ -870,7 +903,7 @@ uv run python plasma-nozzles/sim/exp001_mhd_kelvin_helmholtz.py
 uv run python grid-stability/sim/exp001_gfm_placement_and_saturation.py</code></pre>
 
       <p>
-        Next up: <strong>binary multi-species supercritical Peng&ndash;Robinson LOX&ndash;CH4 mixing rules and distributed chamber-wall acoustic liner impedance</strong> in the 3D smooth-bell combustor (<code>rocket-combustion/025</code>), plus 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>) and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
+        Next up: <strong>non-normal transient growth &amp; spatially patterned liner/baffle impedance optimization or dense-fluid supercritical transport (Chung et al.) with grazing-flow Ingard&ndash;Myers liner boundary layers</strong> in the 3D smooth-bell combustor (<code>rocket-combustion/026</code>), plus 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>) and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
       </p>
 
       <footer>
