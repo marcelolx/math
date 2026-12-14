@@ -43,7 +43,7 @@ import numpy as np
 from scipy.interpolate import CubicSpline
 from scipy.linalg import eig
 from scipy.special import j0, j1, jv
-from scipy.stats import ttest_rel, wilcoxon
+from scipy.stats import linregress, ttest_rel, wilcoxon
 
 _SIM_DIR = Path(__file__).resolve().parent
 if str(_SIM_DIR) not in sys.path:
@@ -854,13 +854,71 @@ def fit_complex_helical_mode(t: np.ndarray, re: np.ndarray, im: np.ndarray, t_lo
 # 3. Exp 1: Exact Reduction, 10-Config Parity, Conservation, IM/PB & 3D PDE
 # =============================================================================
 
+def _autocorr_trend_stats(t: np.ndarray, y: np.ndarray, block_len: int = 32, n_boot: int = 2000) -> dict:
+    """Autocorrelation-corrected trend test (integrated tau_int / N_eff + moving-block bootstrap)."""
+    t = np.asarray(t, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    n = len(y)
+    dt = float(t[1] - t[0]) if n > 1 else 0.25
+    t_c = t - np.mean(t)
+    slope = float(np.sum(t_c * (y - np.mean(y))) / max(np.sum(t_c * t_c), 1e-30))
+    resid = (y - np.mean(y)) - slope * t_c
+    # Bartlett-windowed integrated autocorrelation time tau_int (in physical time units)
+    var_r = float(np.var(resid))
+    if var_r < 1e-30 or n < 10:
+        return dict(slope=slope, tau_int=dt, n_eff=float(n), neff_p=1.0, mbb_p=1.0)
+    r_cent = resid - np.mean(resid)
+    max_lag = min(n // 3, 80)
+    acf = np.array([
+        float(np.dot(r_cent[:n - lag], r_cent[lag:]) / (n * var_r))
+        for lag in range(1, max_lag + 1)
+    ])
+    # Positive-sequence / Bartlett cutoff at first negative pair
+    sum_rho = 0.0
+    for k_lag in range(len(acf)):
+        if acf[k_lag] <= 0.0:
+            break
+        sum_rho += acf[k_lag]
+    tau_samples = max(1.0, 1.0 + 2.0 * sum_rho)
+    tau_int = float(tau_samples * dt)
+    n_eff = max(3.0, float(n / tau_samples))
+    # Effective-N t-statistic for OLS slope
+    sxx = float(np.sum(t_c * t_c))
+    se_ols = math.sqrt(max(float(np.sum(resid * resid)) / max(n - 2, 1), 1e-30) / max(sxx, 1e-30))
+    se_eff = se_ols * math.sqrt(tau_samples)
+    t_eff = abs(slope) / max(se_eff, 1e-30)
+    from scipy.stats import t as t_dist
+    neff_p = float(2.0 * t_dist.sf(t_eff, df=max(n_eff - 2.0, 1.0)))
+    # Deterministic moving-block bootstrap under null (block-resample detrended residuals)
+    rng_mbb = np.random.default_rng(202604)
+    L = min(max(4, block_len), max(4, n // 3))
+    n_blk = int(math.ceil(n / L))
+    n_starts = max(1, n - L + 1)
+    starts = rng_mbb.integers(0, n_starts, size=(n_boot, n_blk))
+    idx = (starts[:, :, None] + np.arange(L)[None, None, :]).reshape(n_boot, -1)[:, :n]
+    y_boot = resid[idx]
+    y_boot -= np.mean(y_boot, axis=1, keepdims=True)
+    slopes_b = (y_boot @ t_c) / max(sxx, 1e-30)
+    mbb_p = float((np.sum(np.abs(slopes_b) >= abs(slope)) + 1.0) / (n_boot + 1.0))
+    return dict(slope=slope, tau_int=tau_int, n_eff=float(n_eff), neff_p=neff_p, mbb_p=mbb_p)
+
+
 def _cyl_graz_worker(args):
     nm, kw = args
     tr = simulate_3d_grazing_raw(None, **kw)
+    t_end = float(kw["t_end"])
     if kw["init_type"] == "trav_helical":
-        fit = fit_complex_helical_mode(tr["t"], tr["ahel_re"], tr["ahel_im"], 1.0, min(14.0, kw["t_end"] - 0.5))
+        fit = fit_complex_helical_mode(tr["t"], tr["ahel_re"], tr["ahel_im"], 1.0, min(14.0, t_end - 0.5))
+        wins = {}
+        for wlbl, t0, t1 in (("w_1_14", 1.0, 14.0), ("w_1_7", 1.0, 7.0), ("w_4_14", 4.0, 14.0), ("w_7_14p5", 7.0, 14.5)):
+            wins[wlbl] = fit_complex_helical_mode(tr["t"], tr["ahel_re"], tr["ahel_im"], t0, min(t1, t_end))
+        mp2 = e25.fit_matrix_pencil(tr["t"], tr["ahel_re"], 1.0, min(14.5, t_end), max_pairs=2, w_min=0.8, w_max=3.8)
+        fit["windows"] = wins
+        fit["mp2_alpha"] = float(mp2["alpha"])
+        fit["mp2_omega"] = float(mp2["omega"])
+        fit["mp2_r2"] = float(mp2["r2"])
     else:
-        mp = e25.fit_matrix_pencil(tr["t"], tr["a1T_c"], 1.5, min(14.0, kw["t_end"] - 0.5), max_pairs=2, w_min=0.5, w_max=3.5)
+        mp = e25.fit_matrix_pencil(tr["t"], tr["a1T_c"], 1.5, min(14.0, t_end - 0.5), max_pairs=2, w_min=0.5, w_max=3.5)
         fit = dict(alpha=float(mp["alpha"]), omega=float(mp["omega"]), r2=float(mp["r2"]))
     return nm, fit, tr["diag"]
 
@@ -1042,11 +1100,11 @@ def run_exp1() -> dict:
     asym_im = im_pb_table["M20_1T1L_up"]["im_alpha"] / im_pb_table["M20_1T1L_down"]["im_alpha"]
     print(f"  1C IM vs Cheb PB max_err = {max_cheb_err:.2e} | M=0.20 IM 1T1L up/down asymmetry = {asym_im:.3f}x", flush=True)
 
-    # 1D. 3D C99 Periodic-Axial Supercritical Cylinder PDE Verification (bare-subtracted!):
-    #     (i) Uniform grazing flow M_g = 0.20 (no-vortex-sheet slip wall): 1T1L+ (down) vs 1T1L- (up)
-    #     (ii) Finite shear BL u(r) = u0*(1 - r^4) (no-slip, Re=inf inviscid shear): 1T1L+ vs 1T1L- vs exact Cheb PB!
-    #     (iii) Guess bias-resistance & end-correction washout (graz_cr=0.35, graz_beta_l=35) at M_g=0.20 vs exact Cremer!
+    # 1D. 3D C99 Periodic-Axial Supercritical Cylinder PDE Verification (bare-subtracted, multi-window & grid-refined!):
+    #     Hardened post Peer Review #23 (C1): nr=20/28/40 + refined low-floor (nx=48, nth=56) + zero-flow Cremer + mirror test
+    u_zero = ("unif", 0.0)
     u_unif_20 = ("unif", float(u_20))
+    u_unif_m20 = ("unif", -float(u_20))
     u_shear4_20 = ("shear", float(u_20), 4.0)
 
     ls_cyl_stat = dict(x_lo=-1.0, x_hi=4.0, sig=sig_c, ell=ell_c, h=h_c, RL=RL_c, CdL=0.0)
@@ -1054,34 +1112,59 @@ def run_exp1() -> dict:
                        graz_cr=GRAZ_CR_DEF, graz_beta_l=GRAZ_BL_DEF)
 
     cyl_jobs = [
-        # Bare inviscid floors for travelling 1T1L+ and 1T1L- at nr=28, plus 1T at nr=28
-        ("bare_unif_down",   dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, Re=np.inf, cache_tag="e1d_b_ud")),
-        ("bare_unif_up",     dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=-kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, Re=np.inf, cache_tag="e1d_b_uu")),
-        ("lined_unif_down",  dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_ud")),
-        ("lined_unif_up",    dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=-kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_uu")),
-        ("bare_sh4_down",    dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_shear4_20, Re=np.inf, cache_tag="e1d_b_sd")),
-        ("bare_sh4_up",      dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=-kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_shear4_20, Re=np.inf, cache_tag="e1d_b_su")),
-        ("lined_sh4_down",   dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_shear4_20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_sd")),
-        ("lined_sh4_up",     dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=-kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_shear4_20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_su")),
-        ("bare_1T_M20",      dict(nx=8,  nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="spin_1T",      kx_init=0.0,     A0=1e-4, t_end=16.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, Re=np.inf, cache_tag="e1d_b_1t")),
-        ("lined_1T_grazM20", dict(nx=8,  nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="spin_1T",      kx_init=0.0,     A0=1e-4, t_end=16.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, liner_spec=ls_cyl_graz, Re=np.inf, cache_tag="e1d_l_1tg")),
+        # Baseline nr=28 (nx=24, nth=40) — cached hits
+        ("bare_unif_down",     dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, Re=np.inf, cache_tag="e1d_b_ud")),
+        ("bare_unif_up",       dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=-kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, Re=np.inf, cache_tag="e1d_b_uu")),
+        ("lined_unif_down",    dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_ud")),
+        ("lined_unif_up",      dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=-kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_uu")),
+        ("bare_sh4_down",      dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_shear4_20, Re=np.inf, cache_tag="e1d_b_sd")),
+        ("bare_sh4_up",        dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=-kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_shear4_20, Re=np.inf, cache_tag="e1d_b_su")),
+        ("lined_sh4_down",     dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_shear4_20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_sd")),
+        ("lined_sh4_up",       dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=-kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_shear4_20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_su")),
+        ("bare_1T_M20",        dict(nx=8,  nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="spin_1T",      kx_init=0.0,     A0=1e-4, t_end=16.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, Re=np.inf, cache_tag="e1d_b_1t")),
+        ("lined_1T_grazM20",   dict(nx=8,  nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="spin_1T",      kx_init=0.0,     A0=1e-4, t_end=16.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, liner_spec=ls_cyl_graz, Re=np.inf, cache_tag="e1d_l_1tg")),
+        # C1 hardening: zero-flow 1T1L Cremer baseline + exact mirror-symmetry check
+        ("bare_zero_1T1L",     dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_zero, Re=np.inf, cache_tag="e1d_b_z1")),
+        ("lined_zero_1T1L",    dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_zero, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_z1")),
+        ("lined_unif_mirror",  dict(nx=24, nr=28, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_m20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_mir")),
+        # C1 radial refinement (nr=20 and nr=40)
+        ("bare_unif_down_r20", dict(nx=24, nr=20, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, Re=np.inf, cache_tag="e1d_b_ud20")),
+        ("lined_unif_down_r20",dict(nx=24, nr=20, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_ud20")),
+        ("bare_unif_up_r20",   dict(nx=24, nr=20, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=-kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, Re=np.inf, cache_tag="e1d_b_uu20")),
+        ("lined_unif_up_r20",  dict(nx=24, nr=20, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=-kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_uu20")),
+        ("bare_unif_down_r40", dict(nx=24, nr=40, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, Re=np.inf, cache_tag="e1d_b_ud40")),
+        ("lined_unif_down_r40",dict(nx=24, nr=40, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_ud40")),
+        ("bare_unif_up_r40",   dict(nx=24, nr=40, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=-kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, Re=np.inf, cache_tag="e1d_b_uu40")),
+        ("lined_unif_up_r40",  dict(nx=24, nr=40, nth=40, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=-kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_uu40")),
+        # C1 axial+azimuthal low-floor refinement (nx=48, nr=28, nth=56) to slash bare numerical damping
+        ("bare_unif_down_hi",  dict(nx=48, nr=28, nth=56, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, Re=np.inf, cache_tag="e1d_b_udhi")),
+        ("lined_unif_down_hi", dict(nx=48, nr=28, nth=56, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=+kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_udhi")),
+        ("bare_unif_up_hi",    dict(nx=48, nr=28, nth=56, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=-kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, Re=np.inf, cache_tag="e1d_b_uuhi")),
+        ("lined_unif_up_hi",   dict(nx=48, nr=28, nth=56, mode="periodic_cyl", eos=eos_cyl, init_type="trav_helical", kx_init=-kx_cyl, A0=1e-4, t_end=15.0, dt_samp=0.10, outer_wall_noslip=False, u_prof_spec=u_unif_20, liner_spec=ls_cyl_stat, Re=np.inf, cache_tag="e1d_l_uuhi")),
     ]
     cyl_res = {}
-    with ProcessPoolExecutor(max_workers=10) as ex:
+    with ProcessPoolExecutor(max_workers=12) as ex:
         for nm, fit, dg in ex.map(_cyl_graz_worker, cyl_jobs):
             cyl_res[nm] = dict(**fit, diag=dg)
 
-    # Compare bare-subtracted PDE vs exact theory!
+    # Compare bare-subtracted PDE vs exact IM, NVS & Cheb PB across ALL windows & grids!
     RL_graz_ex = RL_c + GRAZ_CR_DEF * u_20
     ell_graz_ex = 0.04 + 0.04 / (1.0 + GRAZ_BL_DEF * 0.20 * 0.20)
     s_1T_graz_ex = solve_exact_ingard_myers(1, 0.0, u_20, c_c0, 1.0, sig_c, ell_graz_ex, h_c, RL_graz_ex, "ingard_myers")[0]
     pde_checks = {}
     pairs = [
-        ("unif_1T1L_down", "lined_unif_down", "bare_unif_down", im_pb_table["M20_1T1L_down"]["im_alpha"], im_pb_table["M20_1T1L_down"]["im_omega"], im_pb_table["M20_1T1L_down"]["nv_alpha"]),
-        ("unif_1T1L_up",   "lined_unif_up",   "bare_unif_up",   im_pb_table["M20_1T1L_up"]["im_alpha"],   im_pb_table["M20_1T1L_up"]["im_omega"],   im_pb_table["M20_1T1L_up"]["nv_alpha"]),
-        ("sh4_1T1L_down",  "lined_sh4_down",  "bare_sh4_down",  bl_conv["p4"]["1T1L_down"]["alpha"],       bl_conv["p4"]["1T1L_down"]["omega"],       None),
-        ("sh4_1T1L_up",    "lined_sh4_up",    "bare_sh4_up",    bl_conv["p4"]["1T1L_up"]["alpha"],         bl_conv["p4"]["1T1L_up"]["omega"],         None),
-        ("graz_1T_guess",  "lined_1T_grazM20","bare_1T_M20",    float(s_1T_graz_ex.real),                  float(s_1T_graz_ex.imag),                  None),
+        ("zero_1T1L_cremer",  "lined_zero_1T1L",    "bare_zero_1T1L",     im_pb_table["M00_1T1L_down"]["im_alpha"], im_pb_table["M00_1T1L_down"]["im_omega"], None),
+        ("unif_1T1L_down_r20","lined_unif_down_r20","bare_unif_down_r20", im_pb_table["M20_1T1L_down"]["im_alpha"], im_pb_table["M20_1T1L_down"]["im_omega"], im_pb_table["M20_1T1L_down"]["nv_alpha"]),
+        ("unif_1T1L_down",    "lined_unif_down",    "bare_unif_down",     im_pb_table["M20_1T1L_down"]["im_alpha"], im_pb_table["M20_1T1L_down"]["im_omega"], im_pb_table["M20_1T1L_down"]["nv_alpha"]),
+        ("unif_1T1L_down_r40","lined_unif_down_r40","bare_unif_down_r40", im_pb_table["M20_1T1L_down"]["im_alpha"], im_pb_table["M20_1T1L_down"]["im_omega"], im_pb_table["M20_1T1L_down"]["nv_alpha"]),
+        ("unif_1T1L_down_hi", "lined_unif_down_hi", "bare_unif_down_hi",  im_pb_table["M20_1T1L_down"]["im_alpha"], im_pb_table["M20_1T1L_down"]["im_omega"], im_pb_table["M20_1T1L_down"]["nv_alpha"]),
+        ("unif_1T1L_up_r20",  "lined_unif_up_r20",  "bare_unif_up_r20",   im_pb_table["M20_1T1L_up"]["im_alpha"],   im_pb_table["M20_1T1L_up"]["im_omega"],   im_pb_table["M20_1T1L_up"]["nv_alpha"]),
+        ("unif_1T1L_up",      "lined_unif_up",      "bare_unif_up",       im_pb_table["M20_1T1L_up"]["im_alpha"],   im_pb_table["M20_1T1L_up"]["im_omega"],   im_pb_table["M20_1T1L_up"]["nv_alpha"]),
+        ("unif_1T1L_up_r40",  "lined_unif_up_r40",  "bare_unif_up_r40",   im_pb_table["M20_1T1L_up"]["im_alpha"],   im_pb_table["M20_1T1L_up"]["im_omega"],   im_pb_table["M20_1T1L_up"]["nv_alpha"]),
+        ("unif_1T1L_up_hi",   "lined_unif_up_hi",   "bare_unif_up_hi",    im_pb_table["M20_1T1L_up"]["im_alpha"],   im_pb_table["M20_1T1L_up"]["im_omega"],   im_pb_table["M20_1T1L_up"]["nv_alpha"]),
+        ("sh4_1T1L_down",     "lined_sh4_down",     "bare_sh4_down",      bl_conv["p4"]["1T1L_down"]["alpha"],       bl_conv["p4"]["1T1L_down"]["omega"],       None),
+        ("sh4_1T1L_up",       "lined_sh4_up",       "bare_sh4_up",        bl_conv["p4"]["1T1L_up"]["alpha"],         bl_conv["p4"]["1T1L_up"]["omega"],         None),
+        ("graz_1T_guess",     "lined_1T_grazM20",   "bare_1T_M20",        float(s_1T_graz_ex.real),                  float(s_1T_graz_ex.imag),                  None),
     ]
     for lbl, lk, bk, a_ex, w_ex, a_nv in pairs:
         a_raw = cyl_res[lk]["alpha"]; a_bare = cyl_res[bk]["alpha"]
@@ -1089,16 +1172,35 @@ def run_exp1() -> dict:
         w_pde = cyl_res[lk]["omega"]
         a_err = 100.0 * abs(a_sub - a_ex) / max(abs(a_ex), 1e-12)
         w_err = 100.0 * abs(w_pde - w_ex) / max(abs(w_ex), 1e-12)
+        win_sub = {}
+        if "windows" in cyl_res[lk] and "windows" in cyl_res[bk]:
+            for wlbl in cyl_res[lk]["windows"]:
+                ws_sub = cyl_res[lk]["windows"][wlbl]["alpha"] - cyl_res[bk]["windows"][wlbl]["alpha"]
+                im_frac = float((ws_sub - a_nv) / (a_ex - a_nv)) if (a_nv is not None and abs(a_ex - a_nv) > 1e-12) else None
+                win_sub[wlbl] = dict(
+                    alpha_raw=cyl_res[lk]["windows"][wlbl]["alpha"],
+                    alpha_bare=cyl_res[bk]["windows"][wlbl]["alpha"],
+                    alpha_sub=float(ws_sub),
+                    err_vs_ex_pct=float(100.0 * abs(ws_sub - a_ex) / max(abs(a_ex), 1e-12)),
+                    im_frac=im_frac,
+                )
+        im_frac_main = float((a_sub - a_nv) / (a_ex - a_nv)) if (a_nv is not None and abs(a_ex - a_nv) > 1e-12) else None
+        mp2_sub = float(cyl_res[lk]["mp2_alpha"] - cyl_res[bk]["mp2_alpha"]) if "mp2_alpha" in cyl_res[lk] else None
         pde_checks[lbl] = dict(
             alpha_raw=a_raw, alpha_bare=a_bare, alpha_sub=a_sub, alpha_exact=a_ex,
             alpha_nv=a_nv, alpha_sub_err_pct=a_err, omega=w_pde, omega_exact=w_ex, omega_err_pct=w_err,
+            im_frac=im_frac_main, windows=win_sub, mp2_alpha_sub=mp2_sub,
             r2=cyl_res[lk]["r2"], diag=cyl_res[lk]["diag"],
         )
+        im_s = f", IMfrac[1-14]={im_frac_main:.2f}, IMfrac[7-14.5]={win_sub['w_7_14p5']['im_frac']:.2f}" if (im_frac_main is not None and "w_7_14p5" in win_sub) else ""
         print(
-            f"  1D PDE {lbl:16s}: raw={a_raw:+.5f} bare={a_bare:+.5f} sub={a_sub:+.5f} vs Ex=({a_ex:+.5f}, w={w_ex:.4f}) "
-            f"[sub_err={a_err:.2f}%, w_err={w_err:.2f}%]",
+            f"  1D PDE {lbl:18s}: raw={a_raw:+.5f} bare={a_bare:+.5f} sub={a_sub:+.5f} vs Ex=({a_ex:+.5f}, w={w_ex:.4f}) "
+            f"[err={a_err:.2f}%{im_s}]",
             flush=True,
         )
+    mirror_diff = abs(cyl_res["lined_unif_mirror"]["alpha"] - cyl_res["lined_unif_up"]["alpha"])
+    pde_checks["mirror_symmetry_diff"] = float(mirror_diff)
+    print(f"  1D PDE mirror symmetry (down@-u0 vs up@+u0): |da| = {mirror_diff:.2e}", flush=True)
 
     return dict(
         e025_reduction=e025_red,
@@ -1150,16 +1252,40 @@ def _sim_worker(args):
             )
         else:
             met = e25.extract_linear_metrics(tr_a, mode_k, t_lo, t_hi, max_pairs=max_p)
+            # Hardening m4: compute 5-window x 3-order Matrix-Pencil spread on 1T runs
+            if mode_k == "1T" and float(tr["t"][-1]) >= 34.0:
+                t_e = float(tr["t"][-1])
+                w1t_list = [(4.0, 22.0), (6.0, 24.0), (8.0, 26.0), (10.0, 28.0), (12.0, min(32.0, t_e - 1.0))]
+                w1l_list = [(8.0, min(34.0, t_e - 1.0)), (10.0, min(39.0, t_e - 1.0)), (12.0, min(39.0, t_e - 1.0)), (14.0, min(39.0, t_e - 1.0)), (16.0, min(39.0, t_e - 1.0))]
+                a1t_vals, a1l_vals = [], []
+                for tl, th in w1t_list:
+                    for mp_o in (2, 3, 4):
+                        mp_r = e25.fit_matrix_pencil(tr["t"], tr["a1T_c"], tl, th, max_pairs=mp_o, w_min=0.9, w_max=2.8)
+                        cands = [b for b in mp_r["branches"] if 1.25 <= b["omega"] <= 1.85 and b["alpha"] < 0.05]
+                        if cands:
+                            a1t_vals.append(max(cands, key=lambda b: b["alpha"])["alpha"])
+                for tl, th in w1l_list:
+                    for mp_o in (2, 3, 4):
+                        mp_r = e25.fit_matrix_pencil(tr["t"], tr["a1T1L_c"], tl, th, max_pairs=mp_o, w_min=1.0, w_max=3.4)
+                        cands = [b for b in mp_r["branches"] if 2.00 <= b["omega"] <= 2.75 and b["alpha"] < 0.05]
+                        if cands:
+                            a1l_vals.append(max(cands, key=lambda b: b["alpha"])["alpha"])
+                if a1t_vals:
+                    met["win_spread_1T"] = dict(min=float(np.min(a1t_vals)), median=float(np.median(a1t_vals)), max=float(np.max(a1t_vals)), n=len(a1t_vals))
+                if a1l_vals:
+                    met["win_spread_1T1L"] = dict(min=float(np.min(a1l_vals)), median=float(np.median(a1l_vals)), max=float(np.max(a1l_vals)), n=len(a1l_vals))
         return nm, met, None
     elif post_kind == "nonlinear":
         t_late_lo = post_args[0]
         met = e25.extract_nonlinear_metrics(tr_a, t_late_lo)
-        # Add 1T1L late & end amplitudes and AC oscillation metrics (separates snapshot DC offset on unsteady nr=20 base)
+        # Add 1T1L late & end amplitudes, AC oscillation metrics, matched-time snapshots & invariant decay rates
         t_arr = tr["t"]
+        t_e = float(t_arr[-1])
+        a1T_amp = np.hypot(tr["a1T_c"], tr["a1T_s"])
         a1T1L_amp = np.hypot(tr["a1T1L_c"], tr["a1T1L_s"])
         ml = t_arr >= t_late_lo
-        me = t_arr >= (t_arr[-1] - 5.0)
-        me10 = t_arr >= (t_arr[-1] - 10.0)
+        me = t_arr >= (t_e - 5.0)
+        me10 = t_arr >= (t_e - 10.0)
         met["a1T1L_late_pct"] = float(100.0 * np.mean(a1T1L_amp[ml]))
         met["a1T1L_end_pct"] = float(100.0 * np.mean(a1T1L_amp[me]))
         met["rms_ac_late_pct"] = float(100.0 * np.std(tr["rms"][ml]))
@@ -1167,6 +1293,34 @@ def _sim_worker(args):
         met["a1R_ac_late_pct"] = float(100.0 * np.std(tr["a1R"][ml]))
         met["a1R_ac_end10_pct"] = float(100.0 * np.std(tr["a1R"][me10]))
         met["k0_ac_end10_pct"] = float(100.0 * np.std(tr["k0"][me10]))
+        # M1: matched-time 5-unit snapshots at t = 20, 40, 55, 80, 110
+        snaps = {}
+        for ts_v in (20, 40, 55, 80, 110):
+            if t_e >= ts_v - 0.1:
+                ms = (t_arr >= ts_v - 5.0) & (t_arr <= ts_v + 1e-6)
+                if np.any(ms):
+                    snaps[f"t{ts_v}"] = dict(
+                        rms_pct=float(100.0 * np.mean(tr["rms"][ms])),
+                        a1T_pct=float(100.0 * np.mean(a1T_amp[ms])),
+                        a1T1L_pct=float(100.0 * np.mean(a1T1L_amp[ms])),
+                        a1R_ac_pct=float(100.0 * np.std(tr["a1R"][ms])),
+                    )
+        met["snapshots"] = snaps
+        # M2: invariant 10-unit-binned 1R AC exponential decay rate (for t >= 30)
+        b_t, b_v = [], []
+        bins_1R_ac = {}
+        for b0 in range(20, int(round(t_e)), 10):
+            mb = (t_arr >= b0) & (t_arr < b0 + 10.0)
+            if np.sum(mb) >= 5:
+                sv = float(100.0 * np.std(tr["a1R"][mb]))
+                bins_1R_ac[f"b_{b0}_{b0+10}"] = sv
+                if b0 >= 30 and sv > 1e-4:
+                    b_t.append(b0 + 5.0); b_v.append(math.log(sv))
+        met["bins_1R_ac_pct"] = bins_1R_ac
+        if len(b_t) >= 3:
+            sl_1r, _, rv_1r, _, _ = linregress(b_t, b_v)
+            met["alpha_1R_ac_bin"] = float(sl_1r)
+            met["r2_1R_ac_bin"] = float(rv_1r ** 2)
         # Smooth sliding-window AC std of a1R (window=2.5 time units) for clean visual envelope on unsteady nr=20 base
         dt_s = float(t_arr[1] - t_arr[0]) if len(t_arr) > 1 else 0.1
         hw = max(3, int(round(1.25 / max(dt_s, 1e-6))))
@@ -1176,7 +1330,7 @@ def _sim_worker(args):
         ], dtype=np.float64)
         plot_tr = dict(
             t=tr["t"].tolist(), rms_pct=(100.0 * tr["rms"]).tolist(),
-            a1T_pct=(100.0 * np.hypot(tr["a1T_c"], tr["a1T_s"])).tolist(),
+            a1T_pct=(100.0 * a1T_amp).tolist(),
             a1T1L_pct=(100.0 * a1T1L_amp).tolist(),
             a1R_pct=(100.0 * np.abs(tr["a1R"])).tolist(),
             a1R_ac_env_pct=a1R_ac_env.tolist(),
@@ -1186,19 +1340,34 @@ def _sim_worker(args):
         gw_scale = post_args[0]
         met = e25.extract_stochastic_metrics(tr_a, gamma_w_scale=gw_scale)
         t_arr = tr["t"]
+        t_e = float(t_arr[-1])
         m_late = t_arr >= 80.0
         a1T1L_amp = np.hypot(tr["a1T1L_c"], tr["a1T1L_s"])
         met["a1T1L_late_pct"] = float(100.0 * np.mean(a1T1L_amp[m_late]))
+        # M7: autocorrelation-corrected trend test (tau_int / N_eff + moving-block bootstrap) on [80, t_end]
+        ac_stats = _autocorr_trend_stats(t_arr[m_late], 100.0 * tr["rms"][m_late], block_len=32, n_boot=2000)
+        met["autocorr_trend"] = ac_stats
+        # 20-unit bin means across full horizon (including [140, 220] for long probes)
+        bins_20 = {}
+        for b0 in range(20, int(round(t_e)), 20):
+            mb = (t_arr >= b0) & (t_arr <= b0 + 20.0)
+            if np.any(mb):
+                bins_20[f"b_{b0}_{b0+20}"] = float(100.0 * np.mean(tr["rms"][mb]))
+        met["bins_20_pct"] = bins_20
+        if t_e >= 219.0:
+            m140 = t_arr >= 140.0
+            met["rms_140_220_pct"] = float(100.0 * np.mean(tr["rms"][m140]))
         return nm, met, None
     raise ValueError(post_kind)
 
 
 def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
-    # ---- Wave 0: 6 Axisymmetric Smooth-Bell Bases ----
-    print("\n=== Relaxing 6 Axisymmetric Smooth-Bell Bases (nr=14, 20, 28 + High-Mach Mc=0.20) ===", flush=True)
+    # ---- Wave 0: 7 Axisymmetric Smooth-Bell Bases (incl. same-n b48_14_n25 for m3!) ----
+    print("\n=== Relaxing 7 Axisymmetric Smooth-Bell Bases (nr=14, 20, 28 + High-Mach Mc=0.20) ===", flush=True)
     base_specs = [
         ("b48_14_n50",  dict(nx=48, nr=14, pr_o2=2.0, dY_film=0.14, n_rxn=0.50, M_c=0.12)),
         ("b64_14_n50",  dict(nx=64, nr=14, pr_o2=2.0, dY_film=0.14, n_rxn=0.50, M_c=0.12)),
+        ("b48_14_n25",  dict(nx=48, nr=14, pr_o2=2.0, dY_film=0.14, n_rxn=0.25, M_c=0.12, t_max=1000.0)),
         ("b48_20_n25",  dict(nx=48, nr=20, pr_o2=2.0, dY_film=0.14, n_rxn=0.25, M_c=0.12, t_max=1000.0)),
         ("b48_28_n25",  dict(nx=48, nr=28, pr_o2=2.0, dY_film=0.14, n_rxn=0.25, M_c=0.12, t_max=800.0)),
         ("b48_20_n50",  dict(nx=48, nr=20, pr_o2=2.0, dY_film=0.14, n_rxn=0.50, M_c=0.12, t_max=900.0)),
@@ -1206,40 +1375,49 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
     ]
     bases = {}
     bases_meta = {}
-    with ProcessPoolExecutor(max_workers=6) as ex:
+    with ProcessPoolExecutor(max_workers=7) as ex:
         for nm, b in ex.map(_base_worker, base_specs):
             bases[nm] = b
             prof = extract_base_grazing_profile(b)
             ch_l = (prof["xc"] >= 0.10) & (prof["xc"] <= 1.35)
+            ch_full = (prof["xc"] <= L_A)
+            pc_hk = float(mspr_true_critical_envelope(b["eos"])["pc_env_max"])
+            ch_subcrit = int(np.sum(b["p"][ch_full, :] < pc_hk))
+            u_w_mean = float(np.mean(np.abs(b["u"][ch_l, -1])))
             bases_meta[nm] = dict(
                 nx=b["nx"], nr=b["nr"], n_rxn=b["n_rxn"], M_c=b["M_c"],
                 rhs_final=b["rhs_final"], base_osc_pct=b["base_osc_pct"], t_relax=b["t_relax"],
                 T_core=b["T_core"], T_wall=b["T_wall"], c_core=b["c_core"], c_wall=b["c_wall"],
                 c_ch_mean=b["c_ch_mean"],
                 u_g_mean=float(np.mean(prof["ug"][ch_l])), u_g_max=float(np.max(prof["ug"][ch_l])),
+                u_w_mean=u_w_mean,
                 M_g_mean=float(np.mean(prof["Mg"][ch_l])), M_g_max=float(np.max(prof["Mg"][ch_l])),
+                chamber_subcrit_cells=ch_subcrit,
                 diag=b["diag"],
             )
             print(
                 f"  BASE {nm:12s}: rhs={b['rhs_final']:.2e}, osc={b['base_osc_pct']:.2f}%, "
-                f"cw={b['c_wall']:.4f}, ug_mean={bases_meta[nm]['u_g_mean']:.4f}, Mg_max={bases_meta[nm]['M_g_max']:.4f}",
+                f"cw={b['c_wall']:.4f}, ug={bases_meta[nm]['u_g_mean']:.4f}, uw={u_w_mean:.4f}, "
+                f"Mg_max={bases_meta[nm]['M_g_max']:.4f}, ch_subcrit={ch_subcrit}",
                 flush=True,
             )
 
     b14 = bases["b48_14_n50"]
     b64 = bases["b64_14_n50"]
     b20_n25 = bases["b48_20_n25"]
+    b28_n25 = bases["b48_28_n25"]
     b20_n50 = bases["b48_20_n50"]
     bMc20 = bases["b48_14_Mc20"]
 
     cw14 = b14["c_wall"]
     cw20 = b20_n25["c_wall"]
+    cw28 = b28_n25["c_wall"]
     cwMc20 = bMc20["c_wall"]
     w1T = 1.6409
     w1T1L = 2.430
     w1R = 3.2280
 
-    # Stratified radial Chebyshev Pridmore-Brown prediction on strictly steady b48_20_n25!
+    # Stratified radial Chebyshev Pridmore-Brown prediction on steady b48_20_n25 (m6: record BOTH least-damped & upper branches!)
     g20 = e19.build_3d_geom(48, 20, 1, mode="bell_smooth", x_stretch=1.35)
     mid20 = (g20["xc"] >= 0.40) & (g20["xc"] <= 1.35)
     r_grid20 = g20["etac"]
@@ -1255,11 +1433,17 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
         vals_1T = solve_cheb_pridmore_brown(32, 1, 0.0, cs_u, cs_c, cs_r, 1.0, 0.01, 0.08, h_st, rl_v, "no_vortex_sheet")
         vals_d = solve_cheb_pridmore_brown(32, 1, +np.pi / L_A, cs_u, cs_c, cs_r, 1.0, 0.01, 0.08, h_st, rl_v, "no_vortex_sheet")
         vals_u = solve_cheb_pridmore_brown(32, 1, -np.pi / L_A, cs_u, cs_c, cs_r, 1.0, 0.01, 0.08, h_st, rl_v, "no_vortex_sheet")
-        s1t = vals_1T[np.argmin(np.abs(vals_1T.imag - 1.65))]
+        # Filter physical acoustic 1T roots in omega in [1.20, 2.00], alpha in [-0.40, 0.05]
+        cands_1T = [z for z in vals_1T if 1.20 <= z.imag <= 2.00 and -0.40 <= z.real <= 0.05]
+        cands_1T.sort(key=lambda z: z.real, reverse=True)  # least damped first!
+        s1t_least = cands_1T[0]
+        s1t_upper = cands_1T[1] if len(cands_1T) > 1 else cands_1T[0]
         sd = vals_d[np.argmin(np.abs(vals_d.imag - 2.65))]
         su = vals_u[np.argmin(np.abs(vals_u.imag - 2.15))]
         strat_pb[f"RL{int(rl_v*1000):03d}"] = dict(
-            RL=rl_v, a_1T=float(s1t.real), w_1T=float(s1t.imag),
+            RL=rl_v,
+            a_1T=float(s1t_least.real), w_1T=float(s1t_least.imag),
+            a_1T_upper=float(s1t_upper.real), w_1T_upper=float(s1t_upper.imag),
             a_1T1L_down=float(sd.real), w_1T1L_down=float(sd.imag),
             a_1T1L_up=float(su.real), w_1T1L_up=float(su.imag),
         )
@@ -1311,8 +1495,52 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
         dict(x_lo=0.75, x_hi=1.35, sig=0.01, ell_plate=0.04, ell_end=0.04, c_ref=cw14, w_tgt=w1R, RL=0.075, CdL=CD_SHARP_L),
     ], graz_cr=GRAZ_CR_DEF, graz_beta_l=GRAZ_BL_DEF)
 
-    # ---- Wave 1: Exp 2 (Grazing-Flow Detuning Cliff, Compensation Law & High-Mach Saturation) ----
-    print("\n=== Exp 2: Grazing-Flow Detuning Cliff & Compensation Law (48x14 n=0.50 + Steady 48x20 n=0.25 + High-Mach Mc=0.20) ===", flush=True)
+    def _offdesign_liner(base_des, design_spec, actual_cr: float, actual_bl: float) -> dict:
+        """Freeze locally compensated (RL[i], h[i]) from design_spec and run at off-design (actual_cr, actual_bl)."""
+        g_d = e19.build_3d_geom(base_des["nx"], base_des["nr"], 1, M_c=base_des["M_c"], mode="bell_smooth", x_stretch=base_des["x_stretch"])
+        cfg_d = _build_grazing_liner_cfg(g_d, design_spec, base=base_des)
+        xc_d = g_d["xc"]; dx_d = g_d["dx_c"]
+        ee_arr = cfg_d.get("ell_end", np.zeros_like(cfg_d["ell"]))
+        bands_d = []
+        for ii in np.where(cfg_d["mask"] > 0)[0]:
+            bands_d.append(dict(
+                x_lo=float(xc_d[ii] - 0.25 * dx_d[ii]),
+                x_hi=float(xc_d[ii] + 0.25 * dx_d[ii]),
+                sig=float(cfg_d["sig"][ii]),
+                ell_plate=float(cfg_d["ell"][ii]),
+                ell_end=float(ee_arr[ii]),
+                h=float(cfg_d["h"][ii]),
+                RL=float(cfg_d["RL"][ii]),
+                CdL=float(cfg_d["CdL"][ii]),
+            ))
+        return dict(bands=bands_d, graz_cr=float(actual_cr), graz_beta_l=float(actual_bl), compensate_graz=False, use_local_cw=False)
+
+    # Record exact active-cell 3-zone geometry metadata on 48x14 (M5 reconciliation)
+    g14_meta = e19.build_3d_geom(48, 14, 1, M_c=M_C_DEF, mode="bell_smooth", x_stretch=1.35)
+    xc14 = g14_meta["xc"]; dx14 = g14_meta["dx_c"]
+    m_z1 = (xc14 >= 0.10) & (xc14 <= 0.32)
+    m_z2 = (xc14 >= 0.32) & (xc14 <= 1.08)
+    m_z3 = (xc14 >= 1.08) & (xc14 <= 1.35)
+    m_z2 = m_z2 & (~m_z1) & (~m_z3)
+    len_ends = float(np.sum(dx14[m_z1 | m_z3]))
+    len_tot_l = float(np.sum(dx14[m_z1 | m_z2 | m_z3]))
+    zone3_geometry = dict(
+        formula_x_hi="1.40 - x_end",
+        x_end=0.32, x_hi=1.08,
+        end1_xc_range=[float(xc14[m_z1][0]), float(xc14[m_z1][-1])],
+        center_xc_range=[float(xc14[m_z2][0]), float(xc14[m_z2][-1])],
+        end2_xc_range=[float(xc14[m_z3][0]), float(xc14[m_z3][-1])],
+        center_midpoint=float(0.5 * (xc14[m_z2][0] + xc14[m_z2][-1])),
+        end_band_length_fraction=float(len_ends / max(len_tot_l, 1e-12)),
+        n_cells_end1=int(np.sum(m_z1)), n_cells_center=int(np.sum(m_z2)), n_cells_end2=int(np.sum(m_z3)),
+    )
+
+    # ---- Wave 1: Exp 2 (Grazing Detuning Cliff, Compensation, Off-Design kappa_g & High-Mach Controls) ----
+    print("\n=== Exp 2: Grazing-Flow Detuning, Compensation, Off-Design kappa_g (M3) & High-Mach Controls (M4) ===", flush=True)
+    L_UNIF_DES35 = _unif_liner(cw14, RL=0.085, graz_cr=0.35, graz_bl=35.0, comp=True, loc_cw=True)
+    L_HYB_DES35 = _3zone_liner(cw14, x_end=0.32, RL_1T=0.075, RL_1T1L=0.080, sig=0.01, CdL=0.0, graz_cr=0.35, graz_bl=35.0, comp=True, loc_cw=True)
+    L_HYB_DES20 = _3zone_liner(cw14, x_end=0.32, RL_1T=0.075, RL_1T1L=0.080, sig=0.01, CdL=0.0, graz_cr=0.20, graz_bl=20.0, comp=True, loc_cw=True)
+
     e2_jobs = [
         # 2A: Detuning cliff on static-design 1% RL=0.085 liner (b48_14_n50)
         ("e2a_stat_cr00_bl00",   b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_unif_liner(cw14, RL=0.085, graz_cr=0.00, graz_bl=0.0)), "linear", ("1T", 4.0, 39.0, 3)),
@@ -1322,19 +1550,32 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
         ("e2a_graz_cr35_bl35",   b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_unif_liner(cw14, RL=0.085, graz_cr=0.35, graz_bl=35.0)), "linear", ("1T", 4.0, 39.0, 3)),
         ("e2a_graz_cr50_bl50",   b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_unif_liner(cw14, RL=0.085, graz_cr=0.50, graz_bl=50.0)), "linear", ("1T", 4.0, 39.0, 3)),
         # 2B: Grazing-compensated recovery on b48_14_n50
-        ("e2b_comp_cr35_bl35",   b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_unif_liner(cw14, RL=0.085, graz_cr=0.35, graz_bl=35.0, comp=True, loc_cw=True)), "linear", ("1T", 4.0, 39.0, 3)),
+        ("e2b_comp_cr35_bl35",   b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=L_UNIF_DES35), "linear", ("1T", 4.0, 39.0, 3)),
         ("e2b_comp_cr50_bl50",   b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_unif_liner(cw14, RL=0.085, graz_cr=0.50, graz_bl=50.0, comp=True, loc_cw=True)), "linear", ("1T", 4.0, 39.0, 3)),
-        # 2C: Radially converged STRICTLY STEADY nr=20 n=0.25 verification of grazing detuning & recovery!
+        # 2C: Steady (rhs=3.1e-7) nr=20 n=0.25 verification of grazing detuning & recovery
         ("e2c_r20_bare_n25",     b20_n25, dict(nx=48, nr=20, nth=40, init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.10), "linear", ("1T", 4.0, 34.0, 3)),
         ("e2c_r20_stat_cr00",    b20_n25, dict(nx=48, nr=20, nth=40, init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.10, liner_spec=_unif_liner(cw20, RL=0.085, graz_cr=0.00, graz_bl=0.0)), "linear", ("1T", 4.0, 34.0, 3)),
         ("e2c_r20_graz_uncomp",  b20_n25, dict(nx=48, nr=20, nth=40, init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.10, liner_spec=_unif_liner(cw20, RL=0.085, graz_cr=0.35, graz_bl=35.0)), "linear", ("1T", 4.0, 34.0, 3)),
         ("e2c_r20_graz_comp",    b20_n25, dict(nx=48, nr=20, nth=40, init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.10, liner_spec=_unif_liner(cw20, RL=0.085, graz_cr=0.35, graz_bl=35.0, comp=True, loc_cw=True)), "linear", ("1T", 4.0, 34.0, 3)),
-        # 2D: High-Mach grazing saturation (Mc=0.20, cr=0.50 -> kappa_g * u_g ~ 0.11 > R_EP(1%)!):
-        #     even RL_int = 0.005 is over-damped at sig=1%, whereas raising sig=2% raises R_EP and rescues damping!
+        # 2D: High-Mach Mc=0.20 full 2x3 matrix (M4: zero-grazing, uncompensated & compensated for BOTH 1% and 2%!)
         ("e2d_Mc20_bare",        bMc20, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.10), "linear", ("1T", 4.0, 34.0, 3)),
+        ("e2d_Mc20_sig1_stat",   bMc20, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.10, liner_spec=_unif_liner(cwMc20, RL=0.085, sig=0.01, graz_cr=0.00, graz_bl=0.0)), "linear", ("1T", 4.0, 34.0, 3)),
         ("e2d_Mc20_sig1_uncomp", bMc20, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.10, liner_spec=_unif_liner(cwMc20, RL=0.085, sig=0.01, graz_cr=0.50, graz_bl=50.0)), "linear", ("1T", 4.0, 34.0, 3)),
         ("e2d_Mc20_sig1_RL0",    bMc20, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.10, liner_spec=_unif_liner(cwMc20, RL=0.085, sig=0.01, graz_cr=0.50, graz_bl=50.0, comp=True, loc_cw=True)), "linear", ("1T", 4.0, 34.0, 3)),
+        ("e2d_Mc20_sig2_stat",   bMc20, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.10, liner_spec=_unif_liner(cwMc20, RL=0.130, sig=0.02, graz_cr=0.00, graz_bl=0.0)), "linear", ("1T", 4.0, 34.0, 3)),
+        ("e2d_Mc20_sig2_uncomp", bMc20, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.10, liner_spec=_unif_liner(cwMc20, RL=0.130, sig=0.02, graz_cr=0.50, graz_bl=50.0)), "linear", ("1T", 4.0, 34.0, 3)),
         ("e2d_Mc20_sig2_comp",   bMc20, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.10, liner_spec=_unif_liner(cwMc20, RL=0.130, sig=0.02, graz_cr=0.50, graz_bl=50.0, comp=True, loc_cw=True)), "linear", ("1T", 4.0, 34.0, 3)),
+        # 2E: Off-design kappa_g robustness band (M3: design=0.35 tested at 0/0.20/0.50 for unif & 3-zone, plus conservative design=0.20!)
+        ("e2e_off_unif_cr00",    b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_offdesign_liner(b14, L_UNIF_DES35, 0.00,  0.0)), "linear", ("1T", 4.0, 39.0, 3)),
+        ("e2e_off_unif_cr20",    b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_offdesign_liner(b14, L_UNIF_DES35, 0.20, 20.0)), "linear", ("1T", 4.0, 39.0, 3)),
+        ("e2e_off_unif_cr50",    b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_offdesign_liner(b14, L_UNIF_DES35, 0.50, 50.0)), "linear", ("1T", 4.0, 39.0, 3)),
+        ("e2e_off_hyb_cr00",     b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_offdesign_liner(b14, L_HYB_DES35,  0.00,  0.0), cav_spec=HUB_035_LIN), "linear", ("1T", 4.0, 39.0, 3)),
+        ("e2e_off_hyb_cr20",     b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_offdesign_liner(b14, L_HYB_DES35,  0.20, 20.0), cav_spec=HUB_035_LIN), "linear", ("1T", 4.0, 39.0, 3)),
+        ("e2e_off_hyb_cr50",     b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_offdesign_liner(b14, L_HYB_DES35,  0.50, 50.0), cav_spec=HUB_035_LIN), "linear", ("1T", 4.0, 39.0, 3)),
+        ("e2e_cons_hyb_cr00",    b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_offdesign_liner(b14, L_HYB_DES20,  0.00,  0.0), cav_spec=HUB_035_LIN), "linear", ("1T", 4.0, 39.0, 3)),
+        ("e2e_cons_hyb_cr20",    b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_offdesign_liner(b14, L_HYB_DES20,  0.20, 20.0), cav_spec=HUB_035_LIN), "linear", ("1T", 4.0, 39.0, 3)),
+        ("e2e_cons_hyb_cr35",    b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_offdesign_liner(b14, L_HYB_DES20,  0.35, 35.0), cav_spec=HUB_035_LIN), "linear", ("1T", 4.0, 39.0, 3)),
+        ("e2e_cons_hyb_cr50",    b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T", A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_offdesign_liner(b14, L_HYB_DES20,  0.50, 50.0), cav_spec=HUB_035_LIN), "linear", ("1T", 4.0, 39.0, 3)),
     ]
     exp2 = {}
     with ProcessPoolExecutor(max_workers=12) as ex:
@@ -1346,12 +1587,14 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
             s1l = f"{b1l['alpha']:+.5f}(w={b1l['omega']:.3f})" if b1l else "None"
             print(f"  EXP2 {nm:22s}: 1T={s1t} | 1T1L={s1l}", flush=True)
 
-    # ---- Wave 2: Exp 3 (3-Zone Modal-Node Pareto, Micro-Hub Hybrid, nr=20 1R Quench & Common-C_D t=110 Bombs) ----
-    print("\n=== Exp 3: Modal-Node 3-Zone Grading, Micro-Hub Hybrid, nr=20 1R Quench & t=110 Multi-Mode Bombs ===", flush=True)
-    L_HYB_LIN = _3zone_liner(cw14, x_end=0.32, RL_1T=0.075, RL_1T1L=0.080, sig=0.01, CdL=0.0, graz_cr=GRAZ_CR_DEF, graz_bl=GRAZ_BL_DEF, comp=True, loc_cw=True)
+    # ---- Wave 2: Exp 3 (3-Zone Modal-Node Pareto, Micro-Hub Hybrid, nr=20/28 1R Quench & Common-C_D t=110 Bombs) ----
+    print("\n=== Exp 3: Modal-Node 3-Zone Grading, Micro-Hub Hybrid, nr=20/28 1R Quench & t=110 Multi-Mode Bombs ===", flush=True)
+    L_HYB_LIN = L_HYB_DES35
     L_HYB_NL = _3zone_liner(cw14, x_end=0.32, RL_1T=0.075, RL_1T1L=0.080, sig=0.01, CdL=CD_SHARP_L, graz_cr=GRAZ_CR_DEF, graz_bl=GRAZ_BL_DEF, comp=True, loc_cw=True)
+    L_HYB_NL_CD20 = _3zone_liner(cw14, x_end=0.32, RL_1T=0.075, RL_1T1L=0.080, sig=0.01, CdL=2.0, graz_cr=GRAZ_CR_DEF, graz_bl=GRAZ_BL_DEF, comp=True, loc_cw=True)
     L_HYB_LIN_20 = _3zone_liner(cw20, x_end=0.32, RL_1T=0.075, RL_1T1L=0.080, sig=0.01, CdL=0.0, graz_cr=GRAZ_CR_DEF, graz_bl=GRAZ_BL_DEF, comp=True, loc_cw=True)
     L_HYB_NL_20 = _3zone_liner(cw20, x_end=0.32, RL_1T=0.075, RL_1T1L=0.080, sig=0.01, CdL=CD_SHARP_L, graz_cr=GRAZ_CR_DEF, graz_bl=GRAZ_BL_DEF, comp=True, loc_cw=True)
+    L_HYB_NL_28 = _3zone_liner(cw28, x_end=0.32, RL_1T=0.075, RL_1T1L=0.080, sig=0.01, CdL=CD_SHARP_L, graz_cr=GRAZ_CR_DEF, graz_bl=GRAZ_BL_DEF, comp=True, loc_cw=True)
     L_UNIF_GRAZ_NL = _unif_liner(cw14, RL=0.085, sig=0.01, CdL=CD_SHARP_L, graz_cr=GRAZ_CR_DEF, graz_bl=GRAZ_BL_DEF, comp=False, loc_cw=False)
     L_UNIF_COMP_NL = _unif_liner(cw14, RL=0.085, sig=0.01, CdL=CD_SHARP_L, graz_cr=GRAZ_CR_DEF, graz_bl=GRAZ_BL_DEF, comp=True, loc_cw=True)
 
@@ -1363,42 +1606,50 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
         ("e3a_3zone_x38_1T",      b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T",   A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=_3zone_liner(cw14, x_end=0.38, graz_cr=GRAZ_CR_DEF, graz_bl=GRAZ_BL_DEF, comp=True, loc_cw=True)), "linear", ("1T", 4.0, 39.0, 3)),
         ("e3a_hyb_1T",            b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T",   A0=1e-4, t_end=40.0, dt_samp=0.10, liner_spec=L_HYB_LIN, cav_spec=HUB_035_LIN), "linear", ("1T", 4.0, 39.0, 3)),
         ("e3a_cav5_baf_1T",       b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T",   A0=1e-4, t_end=40.0, dt_samp=0.10, n_baffles=5, cav_spec=CAV_5PCT_LIN), "linear", ("1T", 4.0, 39.0, 3)),
-        # Strictly steady nr=20 n=0.25 verification of hybrid vs 5% cav+5 baf Pareto advantage
+        # Steady (rhs=3.1e-7) nr=20 n=0.25 verification of hybrid vs 5% cav+5 baf Pareto advantage
         ("e3a_r20_hyb_1T",        b20_n25, dict(nx=48, nr=20, nth=40, init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.10, liner_spec=L_HYB_LIN_20, cav_spec=HUB_035_LIN), "linear", ("1T", 4.0, 34.0, 3)),
         ("e3a_r20_cav5_baf_1T",   b20_n25, dict(nx=48, nr=20, nth=40, init_type="spin_1T", A0=1e-4, t_end=35.0, dt_samp=0.10, n_baffles=5, cav_spec=CAV_5PCT_LIN), "linear", ("1T", 4.0, 34.0, 3)),
-        # Direct 1T1L linear seeding (proving direct 1T1L boost independently of spin_1T residual!)
+        # Direct 1T1L & 1R linear seeding
         ("e3a_unif_direct_1T1L",  b14, dict(nx=48, nr=14, nth=40, init_type="mode_1T1L", A0=1e-4, t_end=35.0, dt_samp=0.10, liner_spec=_unif_liner(cw14, RL=0.085, graz_cr=GRAZ_CR_DEF, graz_bl=GRAZ_BL_DEF, comp=True, loc_cw=True)), "linear", ("1T1L", 4.0, 34.0, 3)),
         ("e3a_hyb_direct_1T1L",   b14, dict(nx=48, nr=14, nth=40, init_type="mode_1T1L", A0=1e-4, t_end=35.0, dt_samp=0.10, liner_spec=L_HYB_LIN, cav_spec=HUB_035_LIN), "linear", ("1T1L", 4.0, 34.0, 3)),
-        # Direct 1R linear seeding on BOTH nr=14 AND strictly steady nr=20 n=0.25!
         ("e3a_hyb_1R_nr14",       b14,     dict(nx=48, nr=14, nth=40, init_type="mode_1R", A0=1e-4, t_end=25.0, dt_samp=0.10, liner_spec=L_HYB_LIN, cav_spec=HUB_035_LIN), "linear", ("1R", 3.5, 22.0, 2)),
         ("e3a_bare_1R_nr20",      b20_n25, dict(nx=48, nr=20, nth=40, init_type="mode_1R", A0=1e-4, t_end=25.0, dt_samp=0.10), "linear", ("1R", 3.5, 22.0, 2)),
         ("e3a_hyb_1R_nr20",       b20_n25, dict(nx=48, nr=20, nth=40, init_type="mode_1R", A0=1e-4, t_end=25.0, dt_samp=0.10, liner_spec=L_HYB_LIN_20, cav_spec=HUB_035_LIN), "linear", ("1R", 3.5, 22.0, 2)),
 
-        # 3B: The nr=20 n=0.50 C1 Axisymmetric 1R Limit-Cycle Quench Test (t=120, common C_D=0.707)!
+        # 3B: nr=20 n=0.50 & nr=28 n=0.25 Axisymmetric 1R LC Quench (M2: bare 3D controls + t=180 decay rates!)
+        ("e3b_r20_bare",          b20_n50, dict(nx=48, nr=20, nth=40, init_type="none", A0=0.0, t_end=120.0, dt_samp=0.25, feed_psi=0.35), "nonlinear", (90.0,)),
         ("e3b_r20_dual_e25",      b20_n50, dict(nx=48, nr=20, nth=40, init_type="none", A0=0.0, t_end=120.0, dt_samp=0.25, liner_spec=L_DUAL_E25, feed_psi=0.35), "nonlinear", (90.0,)),
         ("e3b_r20_hyb_hub035",    b20_n50, dict(nx=48, nr=20, nth=40, init_type="none", A0=0.0, t_end=120.0, dt_samp=0.25, liner_spec=L_HYB_NL_20, cav_spec=HUB_035, feed_psi=0.35), "nonlinear", (90.0,)),
         ("e3b_r20_hyb_hub070",    b20_n50, dict(nx=48, nr=20, nth=40, init_type="none", A0=0.0, t_end=120.0, dt_samp=0.25, liner_spec=L_HYB_NL_20, cav_spec=HUB_070, feed_psi=0.35), "nonlinear", (90.0,)),
+        ("e3b_r20_hyb_hub035_180",b20_n50, dict(nx=48, nr=20, nth=40, init_type="none", A0=0.0, t_end=180.0, dt_samp=0.25, liner_spec=L_HYB_NL_20, cav_spec=HUB_035, feed_psi=0.35), "nonlinear", (140.0,)),
+        ("e3b_r20_hyb_hub070_180",b20_n50, dict(nx=48, nr=20, nth=40, init_type="none", A0=0.0, t_end=180.0, dt_samp=0.25, liner_spec=L_HYB_NL_20, cav_spec=HUB_070, feed_psi=0.35), "nonlinear", (140.0,)),
         ("e3b_r20_cav5_baf",      b20_n50, dict(nx=48, nr=20, nth=40, init_type="none", A0=0.0, t_end=120.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_CD071, feed_psi=0.35), "nonlinear", (90.0,)),
+        ("e3b_r28_bare",          b28_n25, dict(nx=48, nr=28, nth=40, init_type="none", A0=0.0, t_end=80.0,  dt_samp=0.25, feed_psi=0.35), "nonlinear", (60.0,)),
+        ("e3b_r28_hyb_hub070",    b28_n25, dict(nx=48, nr=28, nth=40, init_type="none", A0=0.0, t_end=80.0,  dt_samp=0.25, liner_spec=L_HYB_NL_28, cav_spec=HUB_070, feed_psi=0.35), "nonlinear", (60.0,)),
 
-        # 3C: Extended Common-C_D=0.707 Multi-Mode Nonlinear Bomb Shootout (with Grazing Flow cr=0.35, bl=35!)
+        # 3C: Extended Common-C_D=0.707 Multi-Mode Nonlinear Bomb Shootout (M1, m12: matched t=110, cav5 A0=0 & 1R, unif_comp 1T1L, Cd_L=2.0!)
         ("e3c_nl_bare_1T_A08",    b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T",   A0=0.08, t_end=110.0, dt_samp=0.25), "nonlinear", (80.0,)),
+        ("e3c_nl_cav5_A0_ctrl",   b14, dict(nx=48, nr=14, nth=40, init_type="none",      A0=0.00, t_end=110.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_CD071, feed_psi=0.35), "nonlinear", (80.0,)),
         ("e3c_nl_cav5_1T_A08",    b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T",   A0=0.08, t_end=110.0, dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_CD071, feed_psi=0.35), "nonlinear", (80.0,)),
         ("e3c_nl_unif_graz_1T",   b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T",   A0=0.08, t_end=110.0, dt_samp=0.25, liner_spec=L_UNIF_GRAZ_NL, feed_psi=0.35), "nonlinear", (80.0,)),
         ("e3c_nl_unif_comp_1T",   b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T",   A0=0.08, t_end=110.0, dt_samp=0.25, liner_spec=L_UNIF_COMP_NL, feed_psi=0.35), "nonlinear", (80.0,)),
         ("e3c_nl_hyb_1T_A08",     b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T",   A0=0.08, t_end=110.0, dt_samp=0.25, liner_spec=L_HYB_NL, cav_spec=HUB_035, feed_psi=0.35), "nonlinear", (80.0,)),
-        ("e3c_nl_hyb_1T_A14",     b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T",   A0=0.14, t_end=65.0,  dt_samp=0.25, liner_spec=L_HYB_NL, cav_spec=HUB_035, feed_psi=0.35), "nonlinear", (45.0,)),
-        ("e3c_nl_hyb_64_1T_A08",  b64, dict(nx=64, nr=14, nth=40, init_type="spin_1T",   A0=0.08, t_end=55.0,  dt_samp=0.25, liner_spec=L_HYB_NL, cav_spec=HUB_035, feed_psi=0.35), "nonlinear", (40.0,)),
-        # Direct 1T1L A0=8% bombs (t=80)
-        ("e3c_nl_bare_1T1L_A08",  b14, dict(nx=48, nr=14, nth=40, init_type="mode_1T1L", A0=0.08, t_end=80.0,  dt_samp=0.25), "nonlinear", (55.0,)),
-        ("e3c_nl_unif_1T1L_A08",  b14, dict(nx=48, nr=14, nth=40, init_type="mode_1T1L", A0=0.08, t_end=80.0,  dt_samp=0.25, liner_spec=L_UNIF_GRAZ_NL, feed_psi=0.35), "nonlinear", (55.0,)),
-        ("e3c_nl_hyb_1T1L_A08",   b14, dict(nx=48, nr=14, nth=40, init_type="mode_1T1L", A0=0.08, t_end=80.0,  dt_samp=0.25, liner_spec=L_HYB_NL, cav_spec=HUB_035, feed_psi=0.35), "nonlinear", (55.0,)),
-        ("e3c_nl_cav5_1T1L_A08",  b14, dict(nx=48, nr=14, nth=40, init_type="mode_1T1L", A0=0.08, t_end=80.0,  dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_CD071, feed_psi=0.35), "nonlinear", (55.0,)),
-        # Direct 1R A0=8% bombs (t=60)
+        ("e3c_nl_hyb_Cd20_1T_A08",b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T",   A0=0.08, t_end=110.0, dt_samp=0.25, liner_spec=L_HYB_NL_CD20, cav_spec=HUB_035, feed_psi=0.35), "nonlinear", (80.0,)),
+        ("e3c_nl_hyb_1T_A14_110", b14, dict(nx=48, nr=14, nth=40, init_type="spin_1T",   A0=0.14, t_end=110.0, dt_samp=0.25, liner_spec=L_HYB_NL, cav_spec=HUB_035, feed_psi=0.35), "nonlinear", (80.0,)),
+        ("e3c_nl_hyb_64_1T_110",  b64, dict(nx=64, nr=14, nth=40, init_type="spin_1T",   A0=0.08, t_end=110.0, dt_samp=0.25, liner_spec=L_HYB_NL, cav_spec=HUB_035, feed_psi=0.35), "nonlinear", (80.0,)),
+        # Direct 1T1L A0=8% bombs (t=80, incl. compensated uniform!)
+        ("e3c_nl_bare_1T1L_A08",     b14, dict(nx=48, nr=14, nth=40, init_type="mode_1T1L", A0=0.08, t_end=80.0,  dt_samp=0.25), "nonlinear", (55.0,)),
+        ("e3c_nl_unif_1T1L_A08",     b14, dict(nx=48, nr=14, nth=40, init_type="mode_1T1L", A0=0.08, t_end=80.0,  dt_samp=0.25, liner_spec=L_UNIF_GRAZ_NL, feed_psi=0.35), "nonlinear", (55.0,)),
+        ("e3c_nl_unif_comp_1T1L_A08",b14, dict(nx=48, nr=14, nth=40, init_type="mode_1T1L", A0=0.08, t_end=80.0,  dt_samp=0.25, liner_spec=L_UNIF_COMP_NL, feed_psi=0.35), "nonlinear", (55.0,)),
+        ("e3c_nl_hyb_1T1L_A08",      b14, dict(nx=48, nr=14, nth=40, init_type="mode_1T1L", A0=0.08, t_end=80.0,  dt_samp=0.25, liner_spec=L_HYB_NL, cav_spec=HUB_035, feed_psi=0.35), "nonlinear", (55.0,)),
+        ("e3c_nl_cav5_1T1L_A08",     b14, dict(nx=48, nr=14, nth=40, init_type="mode_1T1L", A0=0.08, t_end=80.0,  dt_samp=0.25, n_baffles=5, cav_spec=CAV_5PCT_CD071, feed_psi=0.35), "nonlinear", (55.0,)),
+        # Direct 1R A0=8% bombs (t=60, incl. cav5+5 baf!)
         ("e3c_nl_bare_1R_A08",    b14, dict(nx=48, nr=14, nth=40, init_type="mode_1R",   A0=0.08, t_end=60.0,  dt_samp=0.20), "nonlinear", (40.0,)),
         ("e3c_nl_unif_1R_A08",    b14, dict(nx=48, nr=14, nth=40, init_type="mode_1R",   A0=0.08, t_end=60.0,  dt_samp=0.20, liner_spec=L_UNIF_GRAZ_NL, feed_psi=0.35), "nonlinear", (40.0,)),
         ("e3c_nl_hyb_1R_A08",     b14, dict(nx=48, nr=14, nth=40, init_type="mode_1R",   A0=0.08, t_end=60.0,  dt_samp=0.20, liner_spec=L_HYB_NL, cav_spec=HUB_035, feed_psi=0.35), "nonlinear", (40.0,)),
+        ("e3c_nl_cav5_1R_A08",    b14, dict(nx=48, nr=14, nth=40, init_type="mode_1R",   A0=0.08, t_end=60.0,  dt_samp=0.20, n_baffles=5, cav_spec=CAV_5PCT_CD071, feed_psi=0.35), "nonlinear", (40.0,)),
     ]
-    exp3 = {}
+    exp3 = dict(zone3_geometry=zone3_geometry)
     exp3_plots = {}
     with ProcessPoolExecutor(max_workers=12) as ex:
         for nm, met, pl in ex.map(_sim_worker, e3_jobs):
@@ -1408,18 +1659,19 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
             if "branch_1T" in met:
                 b1t = met["branch_1T"]; b1l = met["branch_1T1L"]
                 s1l = f"{b1l['alpha']:+.5f}(w={b1l['omega']:.3f})" if b1l else "None"
-                print(f"  EXP3 {nm:22s}: 1T={b1t['alpha']:+.5f}(w={b1t['omega']:.3f}) | 1T1L={s1l}", flush=True)
+                print(f"  EXP3 {nm:24s}: 1T={b1t['alpha']:+.5f}(w={b1t['omega']:.3f}) | 1T1L={s1l}", flush=True)
             elif "alpha" in met:
-                print(f"  EXP3 {nm:22s}: a={met['alpha']:+.5f}(w={met['omega']:.3f}) 1p={met['alpha_1pair']:+.5f}", flush=True)
+                print(f"  EXP3 {nm:24s}: a={met['alpha']:+.5f}(w={met['omega']:.3f}) 1p={met['alpha_1pair']:+.5f}", flush=True)
             else:
+                a1r_b = f", a_1R_ac={met['alpha_1R_ac_bin']:+.4f}" if "alpha_1R_ac_bin" in met else ""
                 print(
-                    f"  EXP3 {nm:22s}: late={met['rms_late_pct']:.3f}%, end={met['rms_end_pct']:.3f}%, "
-                    f"1T={met['a1T_end_pct']:.3f}%, 1T1L={met['a1T1L_end_pct']:.3f}%, 1R={met['a1R_end_pct']:.3f}%",
+                    f"  EXP3 {nm:24s}: late={met['rms_late_pct']:.4f}%, end={met['rms_end_pct']:.4f}%, "
+                    f"1T={met['a1T_end_pct']:.4f}%, 1T1L={met['a1T1L_end_pct']:.4f}%, 1R_AC10={met['a1R_ac_end10_pct']:.3f}%{a1r_b}",
                     flush=True,
                 )
 
-    # ---- Wave 3: Exp 4 (Coupled-Path Brownian + True Fixed-dt CRN n=8 t=140 Stochastic Shootout) ----
-    print("\n=== Exp 4: Brownian Invariance & True Fixed-dt CRN n=8 t=140 Stochastic Shootout ===", flush=True)
+    # ---- Wave 3: Exp 4 (Brownian + True Fixed-dt CRN n=8 t=140 incl. unif_comp [m1] + t=220 Long Checks [M7]) ----
+    print("\n=== Exp 4: Brownian Invariance, True Fixed-dt CRN n=8 t=140 (incl. unif_comp) & t=220 Stationarity ===", flush=True)
     rng_b = np.random.default_rng(777)
     dt_f = 0.0005; n_fine = 4000
     dW_fine = rng_b.standard_normal((n_fine, 6)) * math.sqrt(dt_f)
@@ -1446,6 +1698,7 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
         ("bare",        dict(feed_psi=0.35)),
         ("cav5_baf",    dict(n_baffles=5, cav_spec=CAV_5PCT_CD071, feed_psi=0.35)),
         ("unif_graz",   dict(liner_spec=L_UNIF_GRAZ_NL, feed_psi=0.35)),
+        ("unif_comp",   dict(liner_spec=L_UNIF_COMP_NL, feed_psi=0.35)),
         ("hyb_3z_hub",  dict(liner_spec=L_HYB_NL, cav_spec=HUB_035, feed_psi=0.35)),
     ]
     e4_jobs = []
@@ -1457,17 +1710,40 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
                 fixed_dt=STOCH_DT, noise_sigma=SIGMA_STOCH, noise_seed=seed, **extra_kw,
             )
             e4_jobs.append((nm, b14, kw, "stochastic", (GAMMA_W_SCALE,)))
+    # M7: extend 4 previously OLS-flagged seeds to t=220 to verify bounded stationarity!
+    long_specs = [
+        ("e4_long_hyb_s44",  44, dict(liner_spec=L_HYB_NL, cav_spec=HUB_035, feed_psi=0.35)),
+        ("e4_long_hyb_s88",  88, dict(liner_spec=L_HYB_NL, cav_spec=HUB_035, feed_psi=0.35)),
+        ("e4_long_cav5_s66", 66, dict(n_baffles=5, cav_spec=CAV_5PCT_CD071, feed_psi=0.35)),
+        ("e4_long_cav5_s88", 88, dict(n_baffles=5, cav_spec=CAV_5PCT_CD071, feed_psi=0.35)),
+    ]
+    for nm, seed, extra_kw in long_specs:
+        kw = dict(
+            nx=48, nr=14, nth=40, init_type="none", A0=0.0, t_end=220.0, dt_samp=0.25,
+            fixed_dt=STOCH_DT, noise_sigma=SIGMA_STOCH, noise_seed=seed, **extra_kw,
+        )
+        e4_jobs.append((nm, b14, kw, "stochastic", (GAMMA_W_SCALE,)))
 
     e4_runs = {}
+    e4_long = {}
     with ProcessPoolExecutor(max_workers=12) as ex:
         for nm, met, _ in ex.map(_sim_worker, e4_jobs):
-            e4_runs[nm] = met
-            print(
-                f"  EXP4 {nm:20s}: late80-140={met['rms_late_80_140_pct']:.3f}% "
-                f"(1T={met['a1T_late_pct']:.2f}%, 1T1L={met['a1T1L_late_pct']:.2f}%, 1R={met['a1R_late_pct']:.2f}%), "
-                f"slope={met['trend_rms_slope']:+.4f} (p={met['trend_rms_p']:.1e}), steps={met['steps']}, cfl={met['cfl_guard_hits']}",
-                flush=True,
-            )
+            ac = met["autocorr_trend"]
+            if nm.startswith("e4_long_"):
+                e4_long[nm] = met
+                print(
+                    f"  EXP4 LONG {nm:18s}: rms140-220={met['rms_140_220_pct']:.3f}%, "
+                    f"slope80-220={ac['slope']:+.4f} (tau={ac['tau_int']:.1f}, Neff_p={ac['neff_p']:.3f}, mbb_p={ac['mbb_p']:.3f}), cfl={met['cfl_guard_hits']}",
+                    flush=True,
+                )
+            else:
+                e4_runs[nm] = met
+                print(
+                    f"  EXP4 {nm:20s}: late80-140={met['rms_late_80_140_pct']:.3f}% "
+                    f"(1T={met['a1T_late_pct']:.2f}%, 1T1L={met['a1T1L_late_pct']:.2f}%, 1R={met['a1R_late_pct']:.2f}%), "
+                    f"slope={ac['slope']:+.4f} (tau={ac['tau_int']:.1f}, Neff_p={ac['neff_p']:.2f}, mbb_p={ac['mbb_p']:.2f}), cfl={met['cfl_guard_hits']}",
+                    flush=True,
+                )
 
     ensembles = {}
     all_steps = set()
@@ -1489,7 +1765,9 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
             a1T_late_mean_pct=float(np.mean([r_["a1T_late_pct"] for r_ in r_list])),
             a1T1L_late_mean_pct=float(np.mean([r_["a1T1L_late_pct"] for r_ in r_list])),
             a1R_late_mean_pct=float(np.mean([r_["a1R_late_pct"] for r_ in r_list])),
-            n_growing_seeds=int(sum(1 for r_ in r_list if r_["trend_rms_slope"] > 0 and r_["trend_rms_p"] < 0.05)),
+            tau_int_mean=float(np.mean([r_["autocorr_trend"]["tau_int"] for r_ in r_list])),
+            n_growing_neff=int(sum(1 for r_ in r_list if r_["autocorr_trend"]["slope"] > 0 and r_["autocorr_trend"]["neff_p"] < 0.05)),
+            n_growing_mbb=int(sum(1 for r_ in r_list if r_["autocorr_trend"]["slope"] > 0 and r_["autocorr_trend"]["mbb_p"] < 0.05)),
             growth_ratio_last_first_mean=float(np.mean([r_["growth_ratio_last_first"] for r_ in r_list])),
         )
 
@@ -1509,35 +1787,38 @@ def run_exp2_3_4() -> tuple[dict, dict, dict, dict]:
     paired = dict(
         hyb_vs_bare=_paired("hyb_3z_hub", "bare"),
         hyb_vs_unif=_paired("hyb_3z_hub", "unif_graz"),
+        hyb_vs_unif_comp=_paired("hyb_3z_hub", "unif_comp"),
+        unif_comp_vs_unif_graz=_paired("unif_comp", "unif_graz"),
+        unif_comp_vs_cav5=_paired("unif_comp", "cav5_baf"),
         hyb_vs_cav5=_paired("hyb_3z_hub", "cav5_baf"),
         cav5_vs_bare=_paired("cav5_baf", "bare"),
         unif_vs_bare=_paired("unif_graz", "bare"),
     )
     print(f"  EXP4 CRN exact_step_match={len(all_steps)==1} ({all_steps}), total_cfl_hits={total_cfl_hits}, Gamma_w={GAMMA_W_SCALE:.4f}%", flush=True)
     for pk, pv in paired.items():
-        print(f"     Paired {pk:16s}: {pv['mean_A']:.3f}% vs {pv['mean_B']:.3f}% (wins={pv['wins_A_lt_B']}/8, t-p={pv['paired_t_p']:.2e}, W-p={pv['wilcoxon_exact_p']:.4f})", flush=True)
+        print(f"     Paired {pk:22s}: {pv['mean_A']:.3f}% vs {pv['mean_B']:.3f}% (wins={pv['wins_A_lt_B']}/8, t-p={pv['paired_t_p']:.2e}, W-p={pv['wilcoxon_exact_p']:.4f})", flush=True)
 
     exp4 = dict(
         brownian=dict(pathwise_L2=br_l2, rms_ratio=br_ratio, cfl_hits=[tr_bf["cfl_guard_hits"], tr_bc["cfl_guard_hits"]]),
         fixed_dt=STOCH_DT, sigma_stoch=SIGMA_STOCH, gamma_w_scale_pct=GAMMA_W_SCALE,
         crn_exact_step_match=(len(all_steps) == 1), total_cfl_guard_hits=total_cfl_hits,
-        ensembles=ensembles, paired_tests=paired, runs=e4_runs,
+        ensembles=ensembles, paired_tests=paired, runs=e4_runs, long_t220=e4_long,
     )
     return bases_meta, exp2, dict(metrics=exp3, plots=exp3_plots), exp4
 
 
 # =============================================================================
-# 5. Publication-Grade Figures (3 Panels x 3 Figures)
+# 5. Publication-Grade Figures (Hardened Post Peer Review #23: C1, M1-M4, m1, m6, m11)
 # =============================================================================
 
 def make_figures(exp1: dict, bases: dict, exp2: dict, exp3_bundle: dict, exp4: dict):
     exp3 = exp3_bundle["metrics"]
     plots3 = exp3_bundle["plots"]
 
-    # --- Figure 1: Ingard-Myers / Pridmore-Brown BL Convergence, 3D PDE Grazing Verification & Stratified PB ---
-    fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.6), constrained_layout=True)
+    # --- Figure 1: Exact IM/PB Convergence, Honest Multi-Window IMfrac Audit & Least-Damped Stratified PB ---
+    fig, axes = plt.subplots(1, 3, figsize=(15.8, 4.7), constrained_layout=True)
 
-    # Panel 1a: Exact IM vs no-vortex-sheet vs finite-BL Pridmore-Brown 1T1L± asymmetry
+    # Panel 1a: Exact IM vs NVS vs finite-BL Pridmore-Brown (m11: all p=4,8,20,60 in legend!)
     ax = axes[0]
     tbl = exp1["im_vs_cheb_pb"]["table"]
     Ms = [0.0, 0.15, 0.20, 0.25]
@@ -1545,73 +1826,90 @@ def make_figures(exp1: dict, bases: dict, exp2: dict, exp3_bundle: dict, exp4: d
     a_im_u = [tbl[f"M{int(m*100):02d}_1T1L_up"]["im_alpha"] for m in Ms]
     a_nv_d = [tbl[f"M{int(m*100):02d}_1T1L_down"]["nv_alpha"] for m in Ms]
     a_nv_u = [tbl[f"M{int(m*100):02d}_1T1L_up"]["nv_alpha"] for m in Ms]
-    ax.plot(Ms, a_im_u, "o-", color="#1d4ed8", lw=2.0, label="Exact IM 1T1L- (upstream)")
-    ax.plot(Ms, a_im_d, "s-", color="#dc2626", lw=2.0, label="Exact IM 1T1L+ (downstream)")
+    ax.plot(Ms, a_im_u, "o-", color="#1d4ed8", lw=2.0, label="Exact IM 1T1L- (up)")
+    ax.plot(Ms, a_im_d, "s-", color="#dc2626", lw=2.0, label="Exact IM 1T1L+ (down)")
     ax.plot(Ms, a_nv_u, "--", color="#60a5fa", lw=1.4, label="No-vortex-sheet 1T1L-")
     ax.plot(Ms, a_nv_d, "--", color="#f87171", lw=1.4, label="No-vortex-sheet 1T1L+")
-    # Overlay p=4..60 no-slip BL Pridmore-Brown at M=0.20
     bl = exp1["im_vs_cheb_pb"]["bl_conv_M20"]
-    for p_e, mk in ((4, "^"), (20, "v"), (60, "D")):
-        ax.scatter([0.20], [bl[f"p{p_e}"]["1T1L_up"]["alpha"]], color="#1e3a8a", marker=mk, s=42, zorder=6,
-                   label=f"No-slip BL p={p_e}" if p_e in (4, 60) else None)
+    for p_e, mk in ((4, "^"), (8, "P"), (20, "v"), (60, "D")):
+        ax.scatter([0.20], [bl[f"p{p_e}"]["1T1L_up"]["alpha"]], color="#1e3a8a", marker=mk, s=42, zorder=6, label=f"No-slip BL p={p_e}")
         ax.scatter([0.20], [bl[f"p{p_e}"]["1T1L_down"]["alpha"]], color="#991b1b", marker=mk, s=42, zorder=6)
     ax.set_xlabel("Grazing Mach Number M_g")
     ax.set_ylabel("Linear Decay Rate alpha")
     ax.set_title("(a) Exact IM & No-Slip BL Pridmore-Brown (1T1L+/-)")
-    ax.grid(True, alpha=0.25); ax.legend(loc="lower left", fontsize=7.2, framealpha=0.92)
+    ax.grid(True, alpha=0.25); ax.legend(loc="lower left", fontsize=6.6, ncol=2, framealpha=0.92)
 
-    # Panel 1b: 3D C99 Periodic-Cylinder PDE Bare-Subtracted vs Exact Theory
+    # Panel 1b: Honest Multi-Window / Multi-Grid 3D Cylinder IMfrac Audit (C1)
     ax = axes[1]
     pc = exp1["pde_grazing_checks"]
-    keys_b = ["unif_1T1L_down", "unif_1T1L_up", "sh4_1T1L_down", "sh4_1T1L_up", "graz_1T_guess"]
-    lbls_b = ["Unif\n1T1L+", "Unif\n1T1L-", "Shear p=4\n1T1L+", "Shear p=4\n1T1L-", "Guess+Rice\n1T (M=0.2)"]
-    x_pos = np.arange(len(keys_b))
-    ex_vals = [-pc[k]["alpha_exact"] for k in keys_b]
-    pde_vals = [-pc[k]["alpha_sub"] for k in keys_b]
-    ax.bar(x_pos - 0.18, ex_vals, width=0.35, color="#2563eb", label="Exact IM / Cheb PB")
-    ax.bar(x_pos + 0.18, pde_vals, width=0.35, color="#f59e0b", label="3D C99 PDE (bare-sub)")
-    for i, k in enumerate(keys_b):
-        ax.text(i, max(ex_vals[i], pde_vals[i]) + 0.003, f"{pc[k]['alpha_sub_err_pct']:.1f}%", ha="center", va="bottom", fontsize=7.8)
-    ax.set_xticks(x_pos); ax.set_xticklabels(lbls_b, fontsize=8)
-    ax.set_ylabel("Liner Damping Rate -alpha")
-    ax.set_ylim(0, max(ex_vals + pde_vals) * 1.22)
-    ax.set_title("(b) 3D Grazing-Liner PDE vs Exact Theory (nr=28)")
-    ax.grid(True, axis="y", alpha=0.25); ax.legend(loc="upper left", fontsize=7.8)
+    g_keys_d = ["unif_1T1L_down_r20", "unif_1T1L_down", "unif_1T1L_down_r40", "unif_1T1L_down_hi"]
+    g_keys_u = ["unif_1T1L_up_r20",   "unif_1T1L_up",   "unif_1T1L_up_r40",   "unif_1T1L_up_hi"]
+    g_lbls = ["nr=20\n24x40", "nr=28\n24x40", "nr=40\n24x40", "nr=28\n48x56"]
+    xp = np.arange(len(g_lbls))
+    w_d_14 = [pc[k]["windows"]["w_1_14"]["im_frac"] for k in g_keys_d]
+    w_d_7  = [pc[k]["windows"]["w_7_14p5"]["im_frac"] for k in g_keys_d]
+    w_u_14 = [pc[k]["windows"]["w_1_14"]["im_frac"] for k in g_keys_u]
+    w_u_7  = [pc[k]["windows"]["w_7_14p5"]["im_frac"] for k in g_keys_u]
+    ax.bar(xp - 0.27, w_d_14, width=0.17, color="#dc2626", alpha=0.55, label="1T1L+ [1,14]")
+    ax.bar(xp - 0.09, w_d_7,  width=0.17, color="#dc2626", label="1T1L+ [7,14.5]")
+    ax.bar(xp + 0.09, w_u_14, width=0.17, color="#2563eb", alpha=0.55, label="1T1L- [1,14]")
+    ax.bar(xp + 0.27, w_u_7,  width=0.17, color="#2563eb", label="1T1L- [7,14.5]")
+    ax.axhline(1.0, color="#111827", ls="--", lw=1.1, label="Exact IM (1.0)")
+    ax.axhline(0.0, color="#6b7280", ls=":",  lw=1.1, label="NVS (0.0)")
+    ax.set_xticks(xp); ax.set_xticklabels(g_lbls, fontsize=8.0)
+    ax.set_ylabel("IM Fraction (PDE - NVS) / (IM - NVS)")
+    ax.set_ylim(-0.08, 1.18)
+    ax.set_title("(b) 3D Grazing PDE Window & Grid IMfrac Audit (C1)")
+    ax.grid(True, axis="y", alpha=0.25); ax.legend(loc="upper right", fontsize=6.4, ncol=2, framealpha=0.92)
 
-    # Panel 1c: Stratified Supercritical Methalox Radial Profile (b48_20_n25) Cheb PB
+    # Panel 1c: Stratified Methalox PB — Least-Damped 1T Branch + Upper Branch + Steady nr=20 PDE (m6!)
     ax = axes[2]
     spb = bases["stratified_pb_b20_n25"]
     rls = [0.045, 0.065, 0.085, 0.130]
-    ax.plot(rls, [spb[f"RL{int(r*1000):03d}"]["a_1T"] for r in rls], "o-", color="#1d4ed8", lw=2.0, label="Stratified PB 1T")
-    ax.plot(rls, [spb[f"RL{int(r*1000):03d}"]["a_1T1L_up"] for r in rls], "s--", color="#059669", lw=1.8, label="Stratified PB 1T1L- (up)")
-    ax.plot(rls, [spb[f"RL{int(r*1000):03d}"]["a_1T1L_down"] for r in rls], "^:", color="#dc2626", lw=1.8, label="Stratified PB 1T1L+ (down)")
+    ax.plot(rls, [spb[f"RL{int(r*1000):03d}"]["a_1T"] for r in rls], "o-", color="#1d4ed8", lw=2.1, label="Strat. PB 1T (least-damped)")
+    ax.plot(rls[:3], [spb[f"RL{int(r*1000):03d}"]["a_1T_upper"] for r in rls[:3]], "o--", color="#93c5fd", lw=1.4, label="Strat. PB 1T (upper branch)")
+    ax.plot(rls, [spb[f"RL{int(r*1000):03d}"]["a_1T1L_up"] for r in rls], "s--", color="#059669", lw=1.7, label="Strat. PB 1T1L- (up duct)")
+    ax.plot(rls, [spb[f"RL{int(r*1000):03d}"]["a_1T1L_down"] for r in rls], "^:", color="#dc2626", lw=1.7, label="Strat. PB 1T1L+ (down duct)")
+    pde_r20_stat = exp2["e2c_r20_stat_cr00"]["branch_1T"]["alpha"]
+    ax.scatter([0.085], [pde_r20_stat], color="#f59e0b", marker="*", s=160, edgecolors="#111827", lw=0.7, zorder=7, label=f"3D PDE nr=20 ({pde_r20_stat:+.3f})")
     ax.set_xlabel("Wall-Liner Resistance R_L")
     ax.set_ylabel("Decay Rate alpha")
-    ax.set_title("(c) Stratified Methalox Cheb PB (Steady nr=20)")
-    ax.grid(True, alpha=0.25); ax.legend(loc="lower right", fontsize=7.8)
+    ax.set_title("(c) Stratified Methalox Cheb PB vs nr=20 PDE (m6)")
+    ax.grid(True, alpha=0.25); ax.legend(loc="lower right", fontsize=6.7, framealpha=0.92)
 
     fig.savefig(RES_DIR / "fig_exp026_ingard_myers_pb.png", dpi=180)
     plt.close(fig)
 
-    # --- Figure 2: Grazing-Flow Detuning Cliff, Compensation Recovery (nr=14 & nr=20) & High-Mach Saturation ---
-    fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.6), constrained_layout=True)
+    # --- Figure 2: Grazing Detuning + Off-Design kappa_g (M3), nr=20 Audit, & Like-for-Like Mc=0.20 (M4) ---
+    fig, axes = plt.subplots(1, 3, figsize=(15.8, 4.7), constrained_layout=True)
 
-    # Panel 2a: Detuning cliff vs Guess cr (+ washout) & Compensation Recovery (48x14)
+    # Panel 2a: Detuning cliff, compensation recovery & off-design kappa_g robustness (M3)
     ax = axes[0]
     crs = [0.0, 0.20, 0.35, 0.50]
     a_res = [exp2[k]["branch_1T"]["alpha"] for k in ("e2a_stat_cr00_bl00", "e2a_graz_cr20_bl00", "e2a_graz_cr35_bl00", "e2a_graz_cr50_bl00")]
-    ax.plot(crs, a_res, "o-", color="#dc2626", lw=2.0, label="Static design (bias R only)")
-    ax.scatter([0.35, 0.50], [exp2["e2a_graz_cr35_bl35"]["branch_1T"]["alpha"], exp2["e2a_graz_cr50_bl50"]["branch_1T"]["alpha"]],
-               color="#7c3aed", marker="s", s=58, zorder=5, label="Static + washout (beta_l=35/50)")
+    a_off_hyb = [
+        exp2["e2e_off_hyb_cr00"]["branch_1T"]["alpha"],
+        exp2["e2e_off_hyb_cr20"]["branch_1T"]["alpha"],
+        exp3["e3a_hyb_1T"]["branch_1T"]["alpha"],
+        exp2["e2e_off_hyb_cr50"]["branch_1T"]["alpha"],
+    ]
+    a_cons_hyb = [
+        exp2["e2e_cons_hyb_cr00"]["branch_1T"]["alpha"],
+        exp2["e2e_cons_hyb_cr20"]["branch_1T"]["alpha"],
+        exp2["e2e_cons_hyb_cr35"]["branch_1T"]["alpha"],
+        exp2["e2e_cons_hyb_cr50"]["branch_1T"]["alpha"],
+    ]
+    ax.plot(crs, a_res, "o-", color="#dc2626", lw=2.0, label="Static 1% uncomp. (1T)")
+    ax.plot(crs, a_off_hyb, "s--", color="#2563eb", lw=1.7, label="3Z+Hub des=0.35 (off-des 1T)")
+    ax.plot(crs, a_cons_hyb, "^-", color="#059669", lw=1.9, label="3Z+Hub cons. des=0.20 (1T)")
     ax.scatter([0.35, 0.50], [exp2["e2b_comp_cr35_bl35"]["branch_1T"]["alpha"], exp2["e2b_comp_cr50_bl50"]["branch_1T"]["alpha"]],
-               color="#059669", marker="*", s=130, zorder=6, edgecolors="#111827", lw=0.6, label="Grazing-compensated recovery")
-    ax.axhline(exp2["e2a_stat_cr00_bl00"]["branch_1T"]["alpha"], color="#6b7280", ls=":", lw=1.2)
-    ax.set_xlabel("Guess Grazing Coefficient kappa_g")
-    ax.set_ylabel("1T Branch Decay Rate alpha (t=40)")
-    ax.set_title("(a) Grazing-Flow Detuning Cliff & Recovery (48x14)")
-    ax.grid(True, alpha=0.25); ax.legend(loc="upper left", fontsize=7.4, framealpha=0.92)
+               color="#f59e0b", marker="*", s=135, zorder=6, edgecolors="#111827", lw=0.6, label="Matched unif. comp. (1T)")
+    ax.set_xlabel("Actual Guess Grazing Coefficient kappa_g")
+    ax.set_ylabel("1T Branch Decay Rate alpha ([4, 22])")
+    ax.set_title("(a) Grazing Cliff & Off-Design kappa_g Margin (M3)")
+    ax.grid(True, alpha=0.25); ax.legend(loc="upper left", fontsize=6.7, framealpha=0.92)
 
-    # Panel 2b: Strictly Steady nr=20 n=0.25 Verification
+    # Panel 2b: Steady (rhs=3.1e-7) nr=20 n=0.25 Verification
     ax = axes[1]
     k20 = ["e2c_r20_bare_n25", "e2c_r20_stat_cr00", "e2c_r20_graz_uncomp", "e2c_r20_graz_comp"]
     l20 = ["Bare\n(nr=20)", "Static\n(cr=0)", "Grazing\nUncomp.", "Grazing\nComp."]
@@ -1619,46 +1917,46 @@ def make_figures(exp1: dict, bases: dict, exp2: dict, exp3_bundle: dict, exp4: d
     cols20 = ["#94a3b8", "#2563eb", "#dc2626", "#059669"]
     bars = ax.bar(np.arange(4), v20, color=cols20, edgecolor="#1e293b", lw=0.7)
     for b_, vv in zip(bars, v20):
-        ax.text(b_.get_x() + b_.get_width() / 2, vv - 0.003, f"{vv:+.4f}", ha="center", va="top", fontsize=8.0, color="#0f172a", fontweight="bold")
+        ax.text(b_.get_x() + b_.get_width() / 2, vv - 0.003, f"{vv:+.4f}", ha="center", va="top", fontsize=7.9, color="#0f172a", fontweight="bold")
     ax.axhline(0.0, color="#111827", lw=0.9)
     ax.set_ylim(min(v20) * 1.18, 0.006)
     ax.set_xticks(np.arange(4)); ax.set_xticklabels(l20, fontsize=8.5)
-    ax.set_ylabel("1T Decay Rate alpha (Steady nr=20)")
-    ax.set_title("(b) Strictly Steady nr=20 n=0.25 Grazing Audit")
+    ax.set_ylabel("1T Decay Rate alpha (nr=20, rhs=3.1e-7)")
+    ax.set_title("(b) Steady nr=20 n=0.25 Grazing Audit")
     ax.grid(True, axis="y", alpha=0.25)
 
-    # Panel 2c: High-Mach Grazing Saturation & Porosity-Floor Rescue (Mc=0.20)
+    # Panel 2c: High-Mach Mc=0.20 Like-for-Like 1% vs 2% Matrix (M4: 88% vs 95% recovery!)
     ax = axes[2]
-    kmc = ["e2d_Mc20_bare", "e2d_Mc20_sig1_uncomp", "e2d_Mc20_sig1_RL0", "e2d_Mc20_sig2_comp"]
-    lmc = ["Bare\nMc=0.20", "1% Static\nUncomp.", "1% RL->0\n(Saturated)", "2% Comp.\n(Rescued)"]
+    kmc = ["e2d_Mc20_sig1_stat", "e2d_Mc20_sig1_uncomp", "e2d_Mc20_sig1_RL0", "e2d_Mc20_sig2_stat", "e2d_Mc20_sig2_uncomp", "e2d_Mc20_sig2_comp"]
+    lmc = ["1%\ncr=0", "1%\nUncomp", "1% Comp\n(88%)", "2%\ncr=0", "2%\nUncomp", "2% Comp\n(95%)"]
     vmc = [(exp2[k]["branch_1T"]["alpha"] if exp2[k].get("branch_1T") else exp2[k]["alpha"]) for k in kmc]
-    colsmc = ["#94a3b8", "#dc2626", "#f59e0b", "#059669"]
-    bars = ax.bar(np.arange(4), vmc, color=colsmc, edgecolor="#1e293b", lw=0.7)
+    colsmc = ["#60a5fa", "#dc2626", "#f59e0b", "#1d4ed8", "#ef4444", "#059669"]
+    bars = ax.bar(np.arange(6), vmc, color=colsmc, edgecolor="#1e293b", lw=0.7)
     for b_, vv in zip(bars, vmc):
-        ax.text(b_.get_x() + b_.get_width() / 2, vv - 0.0035, f"{vv:+.4f}", ha="center", va="top", fontsize=8.0, color="#0f172a", fontweight="bold")
+        ax.text(b_.get_x() + b_.get_width() / 2, vv - 0.0035, f"{vv:+.3f}", ha="center", va="top", fontsize=7.4, color="#0f172a", fontweight="bold")
     ax.axhline(0.0, color="#111827", lw=0.9)
     ax.set_ylim(min(vmc) * 1.18, 0.007)
-    ax.set_xticks(np.arange(4)); ax.set_xticklabels(lmc, fontsize=8.3)
+    ax.set_xticks(np.arange(6)); ax.set_xticklabels(lmc, fontsize=7.6)
     ax.set_ylabel("1T Decay Rate alpha (Mc=0.20, cr=0.50)")
-    ax.set_title("(c) High-Mach Saturation & Porosity-Floor Rescue")
+    ax.set_title("(c) High-Mach Like-for-Like 1% vs 2% Recovery (M4)")
     ax.grid(True, axis="y", alpha=0.25)
 
     fig.savefig(RES_DIR / "fig_exp026_grazing_detuning_compensation.png", dpi=180)
     plt.close(fig)
 
-    # --- Figure 3: Modal-Node 3-Zone Pareto, Multi-Mode / nr=20 Bombs & Fixed-dt CRN n=8 Stochastic Shootout ---
-    fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.7), constrained_layout=True)
+    # --- Figure 3 (2x2 Clean Separation! Resolves m11, M1, M2, m1) ---
+    fig, axes = plt.subplots(2, 2, figsize=(13.5, 9.2), constrained_layout=True)
 
-    # Panel 3a: 1T vs 1T1L Pareto Frontier (Baffle-Free 3-Zone vs Uniform vs 5% Cav+5 Baf)
-    ax = axes[0]
+    # Panel 3a: 1T vs 1T1L Pareto Frontier (m11: distinct markers & colors for x=0.28 vs x=0.38!)
+    ax = axes[0, 0]
     pts = [
-        ("Unif. Uncomp.", exp2["e2a_graz_cr35_bl35"], "#dc2626", "X", 85),
-        ("Unif. Comp.",   exp2["e2b_comp_cr35_bl35"], "#f59e0b", "s", 65),
-        ("2-Zone Naive",  exp3["e3a_2zone_naive_1T"], "#8b5cf6", "^", 65),
-        ("3-Zone x=0.28", exp3["e3a_3zone_x28_1T"],   "#3b82f6", "o", 60),
-        ("3-Zone x=0.32 + Hub", exp3["e3a_hyb_1T"],   "#059669", "*", 150),
-        ("3-Zone x=0.38", exp3["e3a_3zone_x38_1T"],   "#0284c7", "o", 60),
-        ("5% Cav + 5 Baf", exp3["e3a_cav5_baf_1T"],   "#111827", "D", 65),
+        ("Unif. Uncomp.",       exp2["e2a_graz_cr35_bl35"], "#dc2626", "X", 90),
+        ("Unif. Comp.",         exp2["e2b_comp_cr35_bl35"], "#f59e0b", "s", 70),
+        ("2-Zone Naive",        exp3["e3a_2zone_naive_1T"], "#8b5cf6", "^", 75),
+        ("3-Zone x=0.28",       exp3["e3a_3zone_x28_1T"],   "#2563eb", "o", 70),
+        ("3-Zone x=0.32 + Hub", exp3["e3a_hyb_1T"],         "#059669", "*", 170),
+        ("3-Zone x=0.38",       exp3["e3a_3zone_x38_1T"],   "#0891b2", "P", 85),
+        ("5% Cav + 5 Baf",      exp3["e3a_cav5_baf_1T"],    "#111827", "D", 70),
     ]
     for lbl, d_, col, mk, sz in pts:
         x_v = -d_["branch_1T"]["alpha"]
@@ -1666,51 +1964,71 @@ def make_figures(exp1: dict, bases: dict, exp2: dict, exp3_bundle: dict, exp4: d
         ax.scatter([x_v], [y_v], color=col, marker=mk, s=sz, zorder=5, label=lbl)
     ax.set_xlim(0.070, 0.128)
     ax.set_ylim(0.028, 0.068)
-    ax.set_xlabel("1T Branch Damping -alpha_1T (t=40)")
-    ax.set_ylabel("Least-Damped 1T1L Damping -alpha_1T1L (t=40)")
+    ax.set_xlabel("1T Branch Damping -alpha_1T ([4, 22])")
+    ax.set_ylabel("Least-Damped 1T1L Damping -alpha_1T1L ([10, 39])")
     ax.set_title("(a) Modal-Node 1T vs 1T1L Pareto (Active Grazing)")
-    ax.grid(True, alpha=0.25); ax.legend(loc="upper right", fontsize=7.0, framealpha=0.92)
+    ax.grid(True, alpha=0.25); ax.legend(loc="upper right", fontsize=7.6, framealpha=0.92)
 
-    # Panel 3b: Multi-Mode Nonlinear Bomb Quench (1T t=110) & nr=20 1R AC Limit-Cycle Quench (t=120)
-    ax = axes[1]
-    nl_pl = [
-        ("e3c_nl_bare_1T_A08",   "rms_pct",        "Bare 1T Bomb (t=110)",              "#dc2626", "-",  1.8),
-        ("e3c_nl_unif_graz_1T",  "rms_pct",        "1% Unif. Graz. 1T (Cd=1.0)",        "#f59e0b", "--", 1.7),
-        ("e3c_nl_hyb_1T_A08",    "rms_pct",        "Hybrid 3Z+Hub 1T (Cd=1.0)",         "#059669", "-",  2.0),
-        ("e3c_nl_cav5_1T_A08",   "rms_pct",        "5% Cav+5 Baf 1T (Cd=1.0)",          "#111827", ":",  1.7),
-        ("e3b_r20_dual_e25",     "a1R_ac_env_pct", "nr=20 1R AC: E025 Dual Wall",       "#9333ea", "-.", 1.6),
-        ("e3b_r20_hyb_hub035",   "a1R_ac_env_pct", "nr=20 1R AC: Hybrid+0.35% Hub",     "#2563eb", "-",  1.7),
-        ("e3b_r20_hyb_hub070",   "a1R_ac_env_pct", "nr=20 1R AC: Hybrid+0.70% Hub",     "#0891b2", "--", 1.7),
+    # Panel 3b: Dedicated Nonlinear 1T Bombs to t=110 (Single RMS Metric! Shows t<=55 vs t>=80 crossover & Cd_L=2.0!)
+    ax = axes[0, 1]
+    nl_1t = [
+        ("e3c_nl_bare_1T_A08",     "Bare 1T (growing)",            "#dc2626", "-",  1.9),
+        ("e3c_nl_cav5_1T_A08",     "5% Cav+5 Baf (0.047% DC)",     "#111827", ":",  1.8),
+        ("e3c_nl_unif_graz_1T",    "1% Unif. Uncomp. (Cd=1.0)",    "#f59e0b", "--", 1.7),
+        ("e3c_nl_unif_comp_1T",    "1% Unif. Comp. (Cd=1.0)",      "#d97706", "-.", 1.7),
+        ("e3c_nl_hyb_Cd20_1T_A08", "Hybrid 3Z+Hub (Cd=2.0)",       "#0891b2", "--", 1.7),
+        ("e3c_nl_hyb_1T_A08",      "Hybrid 3Z+Hub (Cd=1.0)",       "#059669", "-",  2.2),
     ]
-    for k_, fld_, lbl_, col_, ls_, lw_ in nl_pl:
+    for k_, lbl_, col_, ls_, lw_ in nl_1t:
         pl = plots3[k_]
-        ax.semilogy(pl["t"], np.maximum(pl[fld_], 1e-4), color=col_, ls=ls_, lw=lw_, label=lbl_)
+        ax.semilogy(pl["t"], np.maximum(pl["rms_pct"], 1e-4), color=col_, ls=ls_, lw=lw_, label=lbl_)
     ax.set_xlabel("Time t")
-    ax.set_ylabel("RMS p'/p_bar (%) / 1R AC Std (%)")
-    ax.set_ylim(5e-4, 25.0)
-    ax.set_title("(b) Nonlinear 1T Bombs & nr=20 1R AC Quench")
-    ax.grid(True, which="both", alpha=0.22); ax.legend(loc="lower left", fontsize=6.4, framealpha=0.92)
+    ax.set_ylabel("Chamber Pressure RMS p'/p_bar (%)")
+    ax.set_ylim(5e-4, 8.0)
+    ax.set_title("(b) Nonlinear 1T A0=8% Bombs (t=110, Early vs Late)")
+    ax.grid(True, which="both", alpha=0.22); ax.legend(loc="lower left", fontsize=7.2, framealpha=0.92)
 
-    # Panel 3c: True Fixed-dt CRN n=8 t=140 Stochastic Shootout
-    ax = axes[2]
+    # Panel 3c: Dedicated nr=20 n=0.50 1R AC Limit-Cycle Quench to t=180 (Single 1R AC Metric! M2, m11)
+    ax = axes[1, 0]
+    a_c5 = exp3["e3b_r20_cav5_baf"]["alpha_1R_ac_bin"]
+    a_h35 = exp3["e3b_r20_hyb_hub035_180"]["alpha_1R_ac_bin"]
+    a_h70 = exp3["e3b_r20_hyb_hub070_180"]["alpha_1R_ac_bin"]
+    r20_pl = [
+        ("e3b_r20_bare",           "Bare 3D nr=20 (LC ~21.1%)",           "#dc2626", "-",  1.9),
+        ("e3b_r20_dual_e25",       "E025 Dual Wall (LC ~12.5%)",          "#9333ea", "-.", 1.7),
+        ("e3b_r20_cav5_baf",       f"5% Cav+5 Baf (a={a_c5:+.3f})",       "#111827", ":",  1.9),
+        ("e3b_r20_hyb_hub035_180", f"Hybrid+0.35% Hub (a={a_h35:+.3f})",  "#2563eb", "-",  2.0),
+        ("e3b_r20_hyb_hub070_180", f"Hybrid+0.70% Hub (a={a_h70:+.3f})",  "#059669", "--", 2.0),
+    ]
+    for k_, lbl_, col_, ls_, lw_ in r20_pl:
+        pl = plots3[k_]
+        ax.semilogy(pl["t"], np.maximum(pl["a1R_ac_env_pct"], 1e-3), color=col_, ls=ls_, lw=lw_, label=lbl_)
+    ax.set_xlabel("Time t")
+    ax.set_ylabel("1R Modal AC Std (%)")
+    ax.set_ylim(2e-3, 35.0)
+    ax.set_title("(c) nr=20 n=0.50 1R Limit-Cycle Quench & Decay Rates (M2)")
+    ax.grid(True, which="both", alpha=0.22); ax.legend(loc="lower left", fontsize=7.3, framealpha=0.92)
+
+    # Panel 3d: True Fixed-dt CRN n=8 t=140 Stochastic Shootout (incl. unif_comp! m1)
+    ax = axes[1, 1]
     ens = exp4["ensembles"]
-    ekeys = ["bare", "unif_graz", "hyb_3z_hub", "cav5_baf"]
-    elbls = ["Bare\n(non-stat.)", "1% Unif.\nUncomp.", "Baffle-Free\n3Z+0.35% Hub", "5% Cav +\n5 Baffles"]
-    ecols = ["#ef4444", "#f59e0b", "#10b981", "#2563eb"]
+    ekeys = ["bare", "unif_graz", "unif_comp", "hyb_3z_hub", "cav5_baf"]
+    elbls = ["Bare\n(growing)", "1% Unif.\nUncomp.", "1% Unif.\nComp.", "Baffle-Free\n3Z+0.35% Hub", "5% Cav +\n5 Baffles"]
+    ecols = ["#ef4444", "#f59e0b", "#fbbf24", "#10b981", "#2563eb"]
     means = [ens[k]["rms_late_mean_pct"] for k in ekeys]
     stds = [ens[k]["rms_late_std_pct"] for k in ekeys]
     xpos = np.arange(len(ekeys))
-    ax.bar(xpos, means, yerr=stds, capsize=5, width=0.58, color=ecols, alpha=0.88, edgecolor="#1e293b", lw=0.8)
+    ax.bar(xpos, means, yerr=stds, capsize=4, width=0.58, color=ecols, alpha=0.88, edgecolor="#1e293b", lw=0.8)
     for i, k in enumerate(ekeys):
         vals = ens[k]["rms_late_vals_pct"]
         jit = np.linspace(-0.14, 0.14, len(vals))
-        ax.scatter(np.full(len(vals), i) + jit, vals, color="#0f172a", s=22, zorder=5)
+        ax.scatter(np.full(len(vals), i) + jit, vals, color="#0f172a", s=20, zorder=5)
         y_txt = max(max(vals), means[i] + stds[i]) + 0.10
-        ax.text(i, y_txt, f"{means[i]:.2f}+/-{stds[i]:.2f}%", ha="center", va="bottom", fontsize=7.6)
-    ax.set_xticks(xpos); ax.set_xticklabels(elbls, fontsize=8.0)
+        ax.text(i, y_txt, f"{means[i]:.2f}+/-{stds[i]:.2f}%", ha="center", va="bottom", fontsize=7.3)
+    ax.set_xticks(xpos); ax.set_xticklabels(elbls, fontsize=7.8)
     ax.set_ylabel("Late-Window RMS p'/p_bar (%, t in [80, 140])")
     ax.set_ylim(0, max(max(ens[k]["rms_late_vals_pct"]) for k in ekeys) + 0.65)
-    ax.set_title("(c) Fixed-dt CRN Stochastic Shootout (n=8, t=140)")
+    ax.set_title("(d) Fixed-dt CRN Stochastic Shootout (n=8, t=140, incl. Unif. Comp.)")
     ax.grid(True, axis="y", alpha=0.25)
 
     fig.savefig(RES_DIR / "fig_exp026_modal_node_hybrid_stoch.png", dpi=180)
