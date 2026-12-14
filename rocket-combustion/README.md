@@ -2,7 +2,7 @@
 
 Investigating thermoacoustic combustion instability in rocket chambers—modeling the feedback loop between acoustic pressure waves and unsteady heat release (Rayleigh criterion) to explore stabilization mechanisms, geometric damping, nonlinear triggering, and 1D/2D compressible Euler shock dynamics.
 
-> **Consolidated Monograph:** See [`SYNTHESIS.md`](./SYNTHESIS.md) for the unified quantitative design laws, documented dead ends, and verified scope across Entries `000`–`026`. Audit receipts are archived in [`../reviews/README.md`](../reviews/README.md).
+> **Consolidated Monograph:** See [`SYNTHESIS.md`](./SYNTHESIS.md) for the unified quantitative design laws, documented dead ends, and verified scope across Entries `000`–`027`. Audit receipts are archived in [`../reviews/README.md`](../reviews/README.md).
 
 ## Entries
 
@@ -35,3 +35,4 @@ Investigating thermoacoustic combustion instability in rocket chambers—modelin
 | [024-3d-feed-accumulator-pogo.md](./entries/024-3d-feed-accumulator-pogo.md) | Passive & Active Feed-Line Accumulator (Pogo Suppressor) for Thermal-Preheating $k = 0$ Chugging & Stochastic Resonance | ✅ | [Review #21](../reviews/peer-review-21-rocket-024.md) (`ea99bfb`) |
 | [025-3d-multisp-pr-wall-liner.md](./entries/025-3d-multisp-pr-wall-liner.md) | Binary Multi-Species Supercritical Peng–Robinson (LOX–CH4) Mixing Rules, Radial Fuel-Film Stratification & Conserved Distributed Outer-Wall Acoustic Liners | ✅ | [Review #22](../reviews/peer-review-22-rocket-025.md) (`cab765b`) |
 | [026-3d-grazing-graded-liner.md](./entries/026-3d-grazing-graded-liner.md) | Grazing-Flow Outer-Wall Liner Impedance (Ingard–Myers / Pridmore-Brown & Guess Bias Resistance) & Baffle-Free Modal-Node-Graded Wall Liner + Micro-Hub Stabilization | ✅ | [Review #23](../reviews/peer-review-23-rocket-026.md) (`2135a5c`) |
+| [027-3d-waterhammer-cavitation-pogo.md](./entries/027-3d-waterhammer-cavitation-pogo.md) | Distributed 1D Compressible Waterhammer Feed-Pipe, Brennen Turbopump Cavitation ($C_b, M_b$) & Spatial Accumulator Placement for Multi-Harmonic 3D Pogo | 🟡 | *(Pending Review #24)* |

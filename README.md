@@ -54,6 +54,7 @@ An open, general-purpose research notebook for tackling narrow, verifiable probl
 | [`024`](rocket-combustion/entries/024-3d-feed-accumulator-pogo.md) | Passive & Active Feed-Line Accumulator (Pogo Suppressor) for Thermal-Preheating $k = 0$ Chugging & Stochastic Resonance | ✅ | [Review #21](reviews/peer-review-21-rocket-024.md) (`ea99bfb`) |
 | [`025`](rocket-combustion/entries/025-3d-multisp-pr-wall-liner.md) | Binary Multi-Species Supercritical Peng–Robinson (LOX–CH4) Mixing Rules, Radial Fuel-Film Stratification & Conserved Distributed Outer-Wall Acoustic Liners | ✅ | [Review #22](reviews/peer-review-22-rocket-025.md) (`cab765b`) |
 | [`026`](rocket-combustion/entries/026-3d-grazing-graded-liner.md) | Grazing-Flow Outer-Wall Liner Impedance (Ingard–Myers / Pridmore-Brown & Guess Bias Resistance) & Baffle-Free Modal-Node-Graded Wall Liner + Micro-Hub Stabilization | ✅ | [Review #23](reviews/peer-review-23-rocket-026.md) (`2135a5c`) |
+| [`027`](rocket-combustion/entries/027-3d-waterhammer-cavitation-pogo.md) | Distributed 1D Compressible Waterhammer Feed-Pipe, Brennen Turbopump Cavitation ($C_b, M_b$) & Spatial Accumulator Placement for Multi-Harmonic 3D Pogo | 🟡 | *(Pending Review #24)* |
 
 ### 2. Plasma Nozzles & MHD Propulsion ([`plasma-nozzles/`](./plasma-nozzles/) · [`SYNTHESIS.md`](./plasma-nozzles/SYNTHESIS.md))
 
