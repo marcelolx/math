@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Open-Notebook Science Log — marcelolx/math</title>
-  <meta name="description" content="Progress log from marcelolx/math: 31 verified numerical physics & engineering entries, 22 independent cross-model peer reviews, and 3 synthesis monographs." />
+  <meta name="description" content="Progress log from marcelolx/math: 32 verified numerical physics & engineering entries, 23 independent cross-model peer reviews, and 3 synthesis monographs." />
   <style>
     :root {
       --bg: #faf9f6;
@@ -221,6 +221,7 @@
     <div class="nav">
       <a class="brand" href="./">marcelolx / math</a>
       <div class="nav-links">
+        <a href="#milestone-19">Milestone 19</a>
         <a href="#milestone-18">Milestone 18</a>
         <a href="#milestone-17">Milestone 17</a>
         <a href="#milestone-16">Milestone 16</a>
@@ -248,17 +249,49 @@
 
   <main>
     <article>
-      <div class="meta">Progress Log &middot; Updated 2026-12-09 &middot; Open-Notebook Science</div>
-      <h1>31 Verified Entries, 22 Adversarial Peer Reviews, and What Broke Along the Way</h1>
+      <div class="meta">Progress Log &middot; Updated 2026-12-14 &middot; Open-Notebook Science</div>
+      <h1>32 Verified Entries, 23 Adversarial Peer Reviews, and What Broke Along the Way</h1>
       <p class="subtitle">
         An open, reproducible computational-physics notebook across rocket combustion, plasma nozzles, and renewable power grids—where every formula is cross-checked against PDEs, archived with independent audit receipts, and gated by automated repo checks.
       </p>
 
       <div class="stats">
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Research Tracks</span></div>
-        <div class="stat"><span class="stat-num">31</span><span class="stat-lbl">Verified Entries</span></div>
-        <div class="stat"><span class="stat-num">22</span><span class="stat-lbl">Peer Reviews</span></div>
+        <div class="stat"><span class="stat-num">32</span><span class="stat-lbl">Verified Entries</span></div>
+        <div class="stat"><span class="stat-num">23</span><span class="stat-lbl">Peer Reviews</span></div>
         <div class="stat"><span class="stat-num">3</span><span class="stat-lbl">Syntheses</span></div>
+      </div>
+
+      <h2 id="milestone-19">Milestone 19 Update: Grazing-Flow Outer-Wall Liner Impedance &amp; Baffle-Free Modal-Node-Graded Wall Liner + Micro-Hub Stabilization (<code>026</code>)</h2>
+      <p>
+        <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/entries/026-3d-grazing-graded-liner.md">Entry <code>026</code></a> extends our 7-equation binary methalox Peng&ndash;Robinson + distributed outer-wall acoustic liner C99 kernel with <strong>grazing-flow liner impedance physics</strong> (grid-invariant &eta; &isin; [0.72, 0.94] grazing sampling, Guess bias resistance <em>R</em><sub>eff</sub> = <em>R</em><sub><em>L</em>,int</sub> + &kappa;<sub><em>g</em></sub><em>u<sub>g</sub></em>, and Rice end-correction washout &ell;<sub>eff</sub>) plus <strong>baffle-free axial modal-node liner zoning &amp; micro-hub faceplate cavities</strong> (<code>KERNEL_SHA = 0c108cfd22da</code>, live <code>PHYSICS_CACHE_SHA = a14a79104feb7878</code>, bit-exact JSON SHA-256 <code>ea601ce9...</code>). Independently audited in <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-23-rocket-026.md"><strong>Peer Review #23</strong></a> (Claude Opus 5.5, 30-digit <code>mpmath</code> Ingard&ndash;Myers + DOP853 Pridmore-Brown shooting verifying all 32 analytical anchors to 6 digits, 41 fresh 3D PDE probes to <em>t</em> = 220, and 5-window &times; 3-order Matrix-Pencil sweeps) and hardened across all 17 checklist items (<strong>7 axisymmetric bases + 125+ 3D simulations</strong>, strictly zero chamber subcritical/spinodal/clamp hits): exact Entry <code>025</code> reduction (<code>0.00e+00</code>), 10-config pure-NumPy RHS parity (<code>2.91&times;10<sup>&minus;15</sup></code>), wavy-bell + active-liner conservation (<code>5.27&times;10<sup>&minus;15</sup></code> mass, <code>1.26&times;10<sup>&minus;15</sup></code> departed-<em>L<sub>z</sub></em>), mirror symmetry (<code>5.52&times;10<sup>&minus;13</sup></code>), zero-flow Cremer (1.46%), and <em>k<sub>x</sub></em> = 0 Guess+Rice impedance bookkeeping (0.38%). Addressing Critical Finding <code>C1</code>, slashing the 3D periodic-cylinder bare floor 6&times; on <code>48&times;28&times;56</code> (&minus;0.00264 / &minus;0.00205) and auditing <em>n<sub>r</sub></em> = 20, 28, 40 across 4 windows proves our permeable-wall HLLC grazing <em>1T1L</em>&plusmn; attenuation sits cleanly <strong>between no-vortex-sheet (0.0) and zero-thickness Ingard&ndash;Myers (1.0)</strong> (<code>IMfrac</code> = 0.60 downstream on both [1, 14] and [7, 14.5]; 0.66 / 0.39 upstream), consistent with an <em>O</em>(&Delta;<em>r</em>) discrete boundary layer rather than an exact vortex-sheet jump.
+      </p>
+      <figure>
+        <img src="assets/fig_exp026_ingard_myers_pb.png" alt="Pridmore-Brown cylindrical shear-layer transition p=4 to 60, multi-window and 48x28x56 low-floor IMfrac audit between NVS and IM, and stratified 3D hot-bell PB branches vs nr=20 PDE" />
+        <figcaption>
+          <strong>Entry <code>026</code> (Exp 1, hardened per Peer Review #23):</strong> Parity-folded Chebyshev Pridmore-Brown transition from <em>p</em> = 4 shear to zero-thickness Ingard&ndash;Myers (<code>5.21&times;10<sup>&minus;14</sup></code>, left), multi-grid and low-floor <code>48&times;28&times;56</code> <code>IMfrac</code> audit proving discrete permeable-wall HLLC sits between NVS and IM (middle), and least-damped vs. upper stratified PB branches anchored to the steady <em>n<sub>r</sub></em> = 20 3D PDE (right).
+        </figcaption>
+      </figure>
+      <p>
+        In the reacting 3D methalox bell, grazing bias resistance inflicts a <strong>&minus;36.5% to &minus;47.2% static-liner detuning cliff</strong> (&minus;0.1207 &rarr; &minus;0.0743 / &minus;0.0637 on <code>48&times;14</code>; &minus;0.1325 &rarr; &minus;0.0842 on strictly steady <code>48&times;20</code> <em>n</em> = 0.25, <code>rhs = 3.1&times;10<sup>&minus;7</sup></code>). Local grazing pre-biasing recovers <strong>98.5&ndash;99.3%</strong> at <em>M<sub>c</sub></em> = 0.12 (and like-for-like <strong>88.2% at 1% vs. 94.9% at 2%</strong> porosity at high-Mach <em>M<sub>c</sub></em> = 0.20, &kappa;<sub><em>g</em></sub> = 0.50, retracting the confounded &ldquo;2.80&times; rescue&rdquo;). Crucially, Peer Review #23&rsquo;s off-design &kappa;<sub><em>g</em></sub> &isin; [0, 0.50] audit revealed that a compensated <em>uniform</em> liner&rsquo;s <em>1T1L</em> damping collapses 1.9&ndash;2.5&times; (&minus;0.0172 / &minus;0.0126) if real grazing bias is lower than modeled, whereas <strong>3-zone modal-node axial grading</strong> (38.0% end bands at <em>1T1L</em> antinodes + 62.0% central <em>1T</em> band) immunizes <em>1T1L</em> across the entire &kappa;<sub><em>g</em></sub> &isin; [0, 0.50] band (&minus;0.0406 to &minus;0.0697), while conservative lower-bound design (&kappa;<sub><em>g</em></sub> = 0.20) eliminates <em>1T</em> EP splitting even at &kappa;<sub><em>g</em></sub> = 0 (&minus;0.1248).
+      </p>
+      <figure>
+        <img src="assets/fig_exp026_grazing_detuning_compensation.png" alt="Grazing-flow detuning cliff and off-design kappa_g robustness for uniform vs 3-zone nominal and conservative designs, steady nr=20 verification, and like-for-like high-Mach 1 percent vs 2 percent recovery" />
+        <figcaption>
+          <strong>Entry <code>026</code> (Exp 2, hardened per Peer Review #23):</strong> Grazing detuning cliff and off-design &kappa;<sub><em>g</em></sub> &isin; [0, 0.50] audit showing uniform <em>1T1L</em> collapse vs. 3-zone immunization and conservative &kappa;<sub><em>g</em></sub> = 0.20 protection (left), strictly steady <em>n<sub>r</sub></em> = 20 <em>n</em> = 0.25 confirmation (middle), and like-for-like <em>M<sub>c</sub></em> = 0.20 1% vs. 2% recovery (88.2% vs. 94.9%, right).
+        </figcaption>
+      </figure>
+      <p>
+        Pairing the baffle-free 3-zone 1% wall liner with a <strong>0.35% faceplate micro-hub cavity</strong> (zero crosstalk on <em>1T</em>/<em>1T1L</em> because <em>J</em><sub>1</sub>(0) = 0) simultaneously resolves both failure modes of Entry <code>025</code>. On high-radial <em>n<sub>r</sub></em> = 20, <em>n</em> = 0.50, where bare sustains a 21.05% <em>1R</em> AC limit cycle and Entry <code>025</code>&rsquo;s dual wall stalls (12.55%, &alpha; = &minus;0.0032), the baffle-free hybrid + 0.35%/0.70% hub quenches <em>1R</em> monotonically through <em>t</em> = 180 to <strong>0.059% / 0.005%</strong> at invariant decay rates <strong>&alpha; = &minus;0.0339 / &minus;0.0487</strong> (<strong>1.64&ndash;2.35&times; faster than 5% cav + 5 baf</strong> at &minus;0.0207), and quenches the bare <em>n<sub>r</sub></em> = 28, <em>n</em> = 0.25 limit cycle (13.59% &rarr; 0.204%, &alpha; = &minus;0.0575). On common-<em>C<sub>D</sub></em> = 0.707 nonlinear <em>1T</em> bombs, compensated uniform (0.059%) and 5% cav + 5 baf (0.112%) lead early through <em>t</em> = 55 before the hybrid (0.120% &rarr; 0.0011%, 3,206&times; below growing bare, 7.5&times; lower <em>1T1L</em>) overtakes by <em>t</em> &ge; 80 (with <em>A</em><sub>0</sub> = 14%, <code>64&times;14</code>, and <em>C</em><sub><em>d</em>,<em>L</em></sub> = 2.0 all quenching by <em>t</em> = 110; hybrid beats compensated uniform 3.25&times; on <em>1T1L</em> and cav5 2.5&times; on <em>1R</em>, while cav5 <em>A</em><sub>0</sub> = 0 confirms a 0.0474% static baffle-wake DC floor). Under matched fixed-<em>dt</em> CRN stochastic ensembles (<em>n</em> = 8, <em>t</em> = 140, 0 CFL hits), the baffle-free hybrid (<strong>1.642 &plusmn; 0.155%</strong>) beats bare 8/8 (2.29&times;), uncompensated grazing 8/8 (1.816%), and compensated uniform <strong>7/8</strong> (1.788%, Wilcoxon <em>p</em> = 0.0156, cutting <em>1R</em> from 1.459% to 1.040%), narrowing the gap to 5% cav + 5 baf to +17.6% vs. E025 (1.396%) and +10.9% vs. common-<em>C<sub>D</sub></em> E026 (1.480%)&mdash;with all four previously OLS-flagged seeds proven <strong>bounded stationary through <em>t</em> = 220</strong> via Bartlett &tau;<sub>int</sub>-corrected <em>N</em><sub>eff</sub> slopes.
+      </p>
+      <figure>
+        <img src="assets/fig_exp026_modal_node_hybrid_stoch.png" alt="2x2 summary of Entry 026: axial 3-zone Pareto, t=110 nonlinear 1T bomb crossover including unif_comp and Cd_L=2, t=180 high-radial nr=20 1R limit-cycle quench, and 5-bar fixed-dt CRN n=8 stochastic shootout" />
+        <figcaption>
+          <strong>Entry <code>026</code> (Exp 3 &amp; 4, hardened per Peer Review #23):</strong> Axial 3-zone <em>1T</em>/<em>1T1L</em> Pareto (top-left), <em>t</em> = 110 common-<em>C<sub>D</sub></em> <em>1T</em> bomb crossover showing early <code>unif_comp</code>/<code>cav5</code> lead and late hybrid dominance plus <em>C</em><sub><em>d</em>,<em>L</em></sub> = 2.0 quench (top-right), <em>n<sub>r</sub></em> = 20 <em>t</em> = 180 <em>1R</em> AC limit-cycle quench with invariant decay rates (bottom-left), and 5-bar fixed-<em>dt</em> CRN <em>n</em> = 8 stochastic shootout (bottom-right).
+        </figcaption>
+      </figure>
+      <div class="callout">
+        <strong>Archived Audit Receipt &amp; Explicit Scope:</strong> Full verbatim audit archived at <a href="https://github.com/marcelolx/math/blob/main/reviews/peer-review-23-rocket-026.md">Peer Review #23 (<code>026</code>, commit <code>2135a5c</code>)</a> and synthesized in <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/SYNTHESIS.md">Law #29 &amp; Dead End #28</a>. Single-phase supercritical 3-species PR EOS (chamber subcritical cells strictly 0; supersonic nozzle-exit expansion hits documented explicitly), discrete <em>O</em>(&Delta;<em>r</em>) permeable-wall grazing layer between NVS and zero-thickness IM, empirical Guess/Rice grazing parameters (&kappa;<sub><em>g</em></sub>, &beta;<sub>&ell;</sub>), and <code>cav5</code> compared at E025 static <em>R<sub>H</sub></em>.
       </div>
 
       <h2 id="milestone-18">Milestone 18 Update: Binary Multi-Species Supercritical Peng&ndash;Robinson (LOX&ndash;CH4) Mixing Rules, Radial Fuel-Film Stratification &amp; Conserved Distributed Outer-Wall Acoustic Liners (<code>025</code>)</h2>
@@ -903,7 +936,7 @@ uv run python plasma-nozzles/sim/exp001_mhd_kelvin_helmholtz.py
 uv run python grid-stability/sim/exp001_gfm_placement_and_saturation.py</code></pre>
 
       <p>
-        Next up: <strong>non-normal transient growth &amp; spatially patterned liner/baffle impedance optimization or dense-fluid supercritical transport (Chung et al.) with grazing-flow Ingard&ndash;Myers liner boundary layers</strong> in the 3D smooth-bell combustor (<code>rocket-combustion/026</code>), plus 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>) and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
+        Next up: <strong>distributed 1D compressible waterhammer feed-pipe waves, Brennen turbopump cavitation compliance (<em>C<sub>b</sub></em>) &amp; non-passive mass-flow gain factor (<em>M<sub>b</sub></em>), and spatial accumulator placement for multi-harmonic 3D pogo</strong> (<code>rocket-combustion/027</code>), plus 2D axisymmetric magnetic nozzles with exterior field back-reaction (<code>plasma-nozzles/003</code>) and full inverter current-limiting + reactive <em>Q&ndash;V</em> coupling (<code>grid-stability/002</code>).
       </p>
 
       <footer>
