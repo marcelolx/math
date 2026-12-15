@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#fffbf6">
+<title>Plasma Nozzles &amp; MHD Propulsion — Synthesis | Open Research Notebook</title>
+<meta name="description" content="Investigating magnetic nozzle acceleration, plasma detachment, and magnetohydrodynamic (MHD) instabilities relevant to high-specific-impulse fusion and electric space propulsion.">
+<link rel="icon" type="image/svg+xml" href="../../assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/site.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false});"></script>
+</head>
+<body class="detail-page">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="../../">
+      <img src="../../assets/favicon.svg" alt="" width="28" height="28">
+      <span>Open Research Notebook</span>
+    </a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="../../">Entries</a>
+      <a href="../../syntheses/" aria-current="page">Syntheses</a>
+      <a href="../../reviews/">Peer reviews</a>
+      <a href="../../methodology/">Methodology</a>
+      <a href="https://github.com/marcelolx/math" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="container">
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="../../">All entries</a>
+    <span aria-hidden="true">/</span>
+    <a href="../">Syntheses</a>
+    <span aria-hidden="true">/</span>
+    <span>Plasma nozzles</span>
+  </nav>
+  <header class="article-header">
+    <h1>Plasma Nozzles &amp; MHD Propulsion — Synthesis</h1>
+    <p class="article-meta">
+      <span class="status" data-status="full">3/3 entries audited</span>
+      <span>Consolidated design laws, documented dead ends &amp; open problems</span>
+    </p>
+  </header>
+  <div class="article-layout">
+    <aside class="article-sidebar">
+      <section class="sidebar-section">
+        <h2>Track links</h2>
+        <ul>
+          <li><a href="../../?category=plasma-nozzles">Browse all 3 entries</a></li>
+          <li><a href="../">All syntheses</a></li>
+          <li><a href="https://github.com/marcelolx/math/blob/main/plasma-nozzles/SYNTHESIS.md" target="_blank" rel="noopener">Markdown source</a></li>
+        </ul>
+      </section>
+      <nav class="sidebar-section page-toc" aria-label="On this page"><h2>On this page</h2><ul><li class="toc-2"><a href="#1-consolidated-verified-design-laws">1. Consolidated Verified Design Laws</a></li><li class="toc-2"><a href="#2-documented-dead-ends-peer-review-corrections">2. Documented Dead Ends &amp; Peer-Review Corrections</a></li><li class="toc-2"><a href="#3-verified-scope-open-problems">3. Verified Scope &amp; Open Problems</a></li></ul></nav>
+    </aside>
+    <article class="article-body prose">
+      <p>This monograph synthesizes three verified open-notebook entries (<code>000</code>–<code>002</code>), audited by an independent cross-model peer review (Peer Review #3, Claude Opus 5.5, 11 independent spot checks), progressing from a rigid quasi-1D dipole magnetic nozzle baseline to 2D nonlinear resistive-MHD plume shear stability and a compliant-flux-tube MHD nozzle with diamagnetic inflation and Roberts–Webb tube-speed choking.</p>
+<hr>
+<h2 id="1-consolidated-verified-design-laws">1. Consolidated Verified Design Laws</h2>
+<div class="table-wrap"><table><thead><tr><th style="text-align:center">#</th><th style="text-align:left">Design Law / Structural Result</th><th style="text-align:left">Quantitative Rule (Verified in PDE &amp; Peer-Reviewed)</th><th style="text-align:center">Source Entry</th></tr></thead><tbody><tr><td style="text-align:center"><strong>1</strong></td><td style="text-align:left"><strong>Alfvén Detachment vs. Dipole Flare Optimum (<span class="math-inline">$\beta_0^*$</span>)</strong></td><td style="text-align:left">Net axial thrust <span class="math-inline">$F_{\text{net}}(\beta_0) = \eta_{\text{div}}(z_A) F_{\text{stream}}(z_A)$</span> peaks at a sharp optimal throat beta balancing premature detachment (<span class="math-inline">$\beta_0 \gg \beta_0^*$</span>) against dipole flare divergence (<span class="math-inline">$\beta_0 \ll \beta_0^*$</span>): <span class="math-inline">$+9.2\%$</span> adiabatic (<span class="math-inline">$\gamma=5/3, \beta_0^*=0.156$</span>) vs. <strong><span class="math-inline">$+36.8\%$</span></strong> near-isothermal (<span class="math-inline">$\gamma=1.12, \beta_0^*=0.0043$</span>) at <span class="math-inline">$L_n = 2.5 R_0$</span>.</td><td style="text-align:center"><a href="../../entries/plasma-nozzles/000-baseline/"><code>000</code></a></td></tr><tr><td style="text-align:center"><strong>2</strong></td><td style="text-align:left"><strong>Sub-Alfvénic Resistive KH Breakdown Law</strong></td><td style="text-align:left">Inside the sub-Alfvénic nozzle (<span class="math-inline">$M_A &lt; 1$</span>), where ideal MHD is linearly stable, finite resistivity unleashes full 2D nonlinear KH vortex roll-up below the <span class="math-inline">$\mathrm{Re}$</span>-independent Stuart-number boundary <strong><span class="math-inline">$R_{m,\text{crit}} = N_c(k_x a)\,M_A^2$</span></strong> (<span class="math-inline">$N_c \approx 0.90\text{--}1.09$</span> at <span class="math-inline">$k_x a = 0.25$</span> across <span class="math-inline">$\mathrm{Re}\in[250, 4000]$</span>; <span class="math-inline">$N_c = 1.47$</span> at longer wavelength <span class="math-inline">$k_x a = 0.125$</span>, <span class="math-inline">$0.57$</span> at <span class="math-inline">$k_x a = 0.50$</span>).</td><td style="text-align:center"><a href="../../entries/plasma-nozzles/001-mhd-kelvin-helmholtz/"><code>001</code></a></td></tr><tr><td style="text-align:center"><strong>3</strong></td><td style="text-align:left"><strong>Exact Compliant-Flux-Tube MHD Energy Law &amp; <span class="math-inline">$c_T$</span> Choking</strong></td><td style="text-align:left">Under fixed external vacuum pressure <span class="math-inline">$p + B^2/2 = B_{\text{vac}}(z)^2/2$</span> and flux freezing <span class="math-inline">$BA = \Phi_B$</span>, total energy <span class="math-inline">$\mathcal{E}_{\text{tot}} = (\frac{1}{2}\rho u^2 + \frac{p}{\gamma-1} + \frac{B^2}{2} + \frac{B_{\text{vac}}^2}{2})A$</span> is <strong>strictly conserved with zero source term</strong> (verified symbolically, <span class="math-inline">$10^{-14}$</span> closed-tube, and 2nd-order MUSCL-HLL PDE to <span class="math-inline">$1.3\times 10^{-5}$</span>), primitive recovery is a closed-form quadratic, and the throat chokes at the Roberts–Webb tube speed <span class="math-inline">$u_0 = c_{T0} &lt; c_{s0}$</span>.</td><td style="text-align:center"><a href="../../entries/plasma-nozzles/002-self-consistent-nozzle/"><code>002</code></a></td></tr><tr><td style="text-align:center"><strong>4</strong></td><td style="text-align:left"><strong>Far-Field Diamagnetic Inflation &amp; Detachment Beta Identity</strong></td><td style="text-align:left">Downstream plasma pressure inflates the plume area as <strong><span class="math-inline">$A(z) \propto B_{\text{vac}}(z)^{-2/\gamma}$</span></strong> (vs. rigid <span class="math-inline">$B_{\text{vac}}^{-1}$</span>). At <span class="math-inline">$M_A = 1$</span>, <span class="math-inline">$\beta_{\text{in}}(z_{\text{det}}) = 2/(\gamma M_{\text{det}}^2) \ll 1$</span> for supersonic detachment (<span class="math-inline">$M_{\text{det}} \sim 5\text{--}6$</span>): thus adiabatic low-<span class="math-inline">$\beta$</span> optima shift by only <span class="math-inline">$-0.01\text{ to }-0.04$</span> pts, while near-isothermal plume flare costs <span class="math-inline">$-0.58\text{ to }-1.49$</span> pts (<span class="math-inline">$\theta: 40.9^\circ \to 42.0^\circ$</span>).</td><td style="text-align:center"><a href="../../entries/plasma-nozzles/002-self-consistent-nozzle/"><code>002</code></a></td></tr><tr><td style="text-align:center"><strong>5</strong></td><td style="text-align:left"><strong>High-<span class="math-inline">$\beta$</span> Same-<span class="math-inline">$H_0$</span> Magnetic Gain Erosion</strong></td><td style="text-align:left">Under a rigorous same-stagnation-enthalpy (<span class="math-inline">$H_0$</span>) sonic comparison, compliant magnetic gain never goes negative, but above <span class="math-inline">$\beta_{\text{vac},0} \gtrsim 0.50$</span>, upstream detachment + tube choking erode net magnetic augmentation nearly to zero (<span class="math-inline">$+0.02\%$</span> vs. rigid <span class="math-inline">$+3.70\%$</span> at <span class="math-inline">$\beta = 0.78, \gamma=5/3$</span>; <span class="math-inline">$+0.49\%$</span> vs. rigid <span class="math-inline">$+11.03\%$</span> at <span class="math-inline">$\beta = 0.77, \gamma=1.12$</span>).</td><td style="text-align:center"><a href="../../entries/plasma-nozzles/002-self-consistent-nozzle/"><code>002</code></a></td></tr></tbody></table></div>
+<hr>
+<h2 id="2-documented-dead-ends-peer-review-corrections">2. Documented Dead Ends &amp; Peer-Review Corrections</h2>
+<ol><li><strong>Finite-<span class="math-inline">$\mathrm{Re}$</span> / finite-box intermediate-<span class="math-inline">$R_m$</span> trough misattribution (Peer Review #3 C2):</strong> The deep damping trough at <span class="math-inline">$R_m \sim 1.5\text{--}5$</span> in a <span class="math-inline">$2\pi$</span> box at <span class="math-inline">$\mathrm{Re} = 250$</span> is a delocalized bulk Alfvén-continuum box mode scaling as <span class="math-inline">$\gamma_{\min} \approx -2 k_x B_0 \sqrt{R_m^* / \mathrm{Re}}$</span>, which weakens by <span class="math-inline">$&gt;2\times$</span> at <span class="math-inline">$\mathrm{Re} = 4000$</span> and vanishes as <span class="math-inline">$\mathrm{Re} \to \infty$</span>—not a universal shear-layer stabilizer.</li><li><strong>Unequal stagnation-enthalpy (<span class="math-inline">$H_0$</span>) sonic normalization artifact (Peer Review #3 C1):</strong> Comparing rigid (<span class="math-inline">$u_0 = c_{s0}$</span>) and compliant (<span class="math-inline">$u_0 = c_{T0} &lt; c_{s0}$</span>) nozzles at equal throat static <span class="math-inline">$(p_0, \rho_0)$</span> against a single rigid sonic reference penalized the compliant nozzle for having up to <span class="math-inline">$19\%$</span> less stagnation enthalpy, creating a spurious <code>&lt; 0%</code> negative gain. Re-normalizing to a same-<span class="math-inline">$H_0$</span> sonic reservoir eliminated the artifact and exposed the true near-zero erosion curve.</li><li><strong>Symmetric double-layer initial-condition blind spot (Entry <code>001</code>):</strong> An exactly symmetric perturbation across the two shear layers projected zero energy onto the fastest varicose mode (<span class="math-inline">$+0.310$</span>), locking onto the slower sinuous mode (<span class="math-inline">$+0.235$</span>); caught by eigenvalue cross-check.</li></ol>
+<hr>
+<h2 id="3-verified-scope-open-problems">3. Verified Scope &amp; Open Problems</h2>
+<ul><li><strong>Key model bounds:</strong> Entries <code>000</code> and <code>002</code> assume paraxial/slender-tube geometry (exceeded at near-isothermal optima where <span class="math-inline">$\theta_{\text{edge}} = 42^\circ\text{--}53^\circ$</span>), abrupt ballistic detachment at <span class="math-inline">$M_A = 1$</span> (discarding residual post-detachment thermal enthalpy), and fixed external <span class="math-inline">$B_{\text{vac}}(z)$</span> without 2D Grad–Shafranov exterior compression. Entry <code>001</code> assumes incompressible 2D resistive MHD without Hall physics or axial expansion.</li><li><strong>High-value next entries (<code>003+</code>):</strong><ol><li><strong>2D Axisymmetric Self-Consistent Ideal/Resistive MHD Nozzle (Grad–Shafranov / 2D FV MHD):</strong> Include exterior magnetic-field back-reaction and gradual resistive/inertial detachment rather than abrupt <span class="math-inline">$M_A = 1$</span> cutoff.</li><li><strong>Compressible / Hall-MHD Plume Shear &amp; Drift-Alfvén Instabilities:</strong> Extend Entry <code>001</code> to finite-<span class="math-inline">$\beta$</span> compressible shear layers and ion-inertial-scale Hall physics relevant to VASIMR / helicon plumes.</li></ol></li></ul>
+    </article>
+  </div>
+</main>
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <p><strong>marcelolx/math</strong> — Open-notebook computational physics &amp; engineering research. Code under MIT; notes &amp; figures under CC BY 4.0.</p>
+    <nav class="footer-links" aria-label="Footer navigation">
+      <a href="https://github.com/marcelolx/math/blob/main/plasma-nozzles/SYNTHESIS.md" target="_blank" rel="noopener">View source</a>
+      <a href="../../syntheses/">Syntheses</a>
+      <a href="../../reviews/">Peer reviews</a>
+      <a href="../../methodology/">Methodology</a>
+      <a href="https://github.com/marcelolx/math/commit/80296ab" target="_blank" rel="noopener">Build 80296ab</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

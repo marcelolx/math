@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="Open Research Notebook">
+  <rect width="32" height="32" rx="6" fill="#2c2030"/>
+  <path d="M7.5 23V9.5h2.2l6.3 9.2 6.3-9.2h2.2V23h-2.1V13.1l-5.6 8.1h-1.6l-5.6-8.1V23H7.5z" fill="#fffbf6"/>
+  <circle cx="25.2" cy="8.2" r="2.1" fill="#89b89e"/>
+</svg>

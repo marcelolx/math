@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#fffbf6">
+<title>Power Grid Synchronization &amp; Renewable Stability — Synthesis | Open Research Notebook</title>
+<meta name="description" content="Investigating nonlinear synchronization, cascading phase-slip blackouts, Braess&#x27;s paradox, and Grid-Forming (GFM) vs. Grid-Following (GFL) inverter stabilization in low-inertia ren">
+<link rel="icon" type="image/svg+xml" href="../../assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/site.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false});"></script>
+</head>
+<body class="detail-page">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="../../">
+      <img src="../../assets/favicon.svg" alt="" width="28" height="28">
+      <span>Open Research Notebook</span>
+    </a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="../../">Entries</a>
+      <a href="../../syntheses/" aria-current="page">Syntheses</a>
+      <a href="../../reviews/">Peer reviews</a>
+      <a href="../../methodology/">Methodology</a>
+      <a href="https://github.com/marcelolx/math" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="container">
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="../../">All entries</a>
+    <span aria-hidden="true">/</span>
+    <a href="../">Syntheses</a>
+    <span aria-hidden="true">/</span>
+    <span>Grid stability</span>
+  </nav>
+  <header class="article-header">
+    <h1>Power Grid Synchronization &amp; Renewable Stability — Synthesis</h1>
+    <p class="article-meta">
+      <span class="status" data-status="full">2/2 entries audited</span>
+      <span>Consolidated design laws, documented dead ends &amp; open problems</span>
+    </p>
+  </header>
+  <div class="article-layout">
+    <aside class="article-sidebar">
+      <section class="sidebar-section">
+        <h2>Track links</h2>
+        <ul>
+          <li><a href="../../?category=grid-stability">Browse all 2 entries</a></li>
+          <li><a href="../">All syntheses</a></li>
+          <li><a href="https://github.com/marcelolx/math/blob/main/grid-stability/SYNTHESIS.md" target="_blank" rel="noopener">Markdown source</a></li>
+        </ul>
+      </section>
+      <nav class="sidebar-section page-toc" aria-label="On this page"><h2>On this page</h2><ul><li class="toc-2"><a href="#1-consolidated-verified-design-laws">1. Consolidated Verified Design Laws</a></li><li class="toc-2"><a href="#2-documented-dead-ends-peer-review-corrections">2. Documented Dead Ends &amp; Peer-Review Corrections</a></li><li class="toc-2"><a href="#3-verified-scope-open-problems">3. Verified Scope &amp; Open Problems</a></li></ul></nav>
+    </aside>
+    <article class="article-body prose">
+      <p>This monograph synthesizes two verified open-notebook entries (<code>000</code>–<code>001</code>), audited by an independent cross-model peer review (Peer Review #4, Claude Opus 5.5, 7 independent spot checks), investigating nonlinear AC synchronization, topological Braess&#x27;s paradox blackouts, and Grid-Forming (GFM) inverter placement under primary-droop saturation in <span class="math-inline">$100\%$</span> renewable grids.</p>
+<hr>
+<h2 id="1-consolidated-verified-design-laws">1. Consolidated Verified Design Laws</h2>
+<div class="table-wrap"><table><thead><tr><th style="text-align:center">#</th><th style="text-align:left">Design Law / Structural Result</th><th style="text-align:left">Quantitative Rule (Verified in RK4 &amp; Peer-Reviewed)</th><th style="text-align:center">Source Entry</th></tr></thead><tbody><tr><td style="text-align:center"><strong>1</strong></td><td style="text-align:left"><strong>Exact AC Braess&#x27;s Paradox Capacity Loss</strong></td><td style="text-align:left">Reinforcing a single line <span class="math-inline">$K_{01} = 1 + \Delta K$</span> in a stressed 4-bus ring <span class="math-inline">$P = (+P_0, -P_0, +P_0, -P_0)$</span> cuts global synchronous capacity via Kirchhoff loop phase frustration from <span class="math-inline">$P_{\max}(0) = 2.000$</span> to <strong><span class="math-inline">$P_{\max}(\infty) = 1.760173$</span> (<span class="math-inline">$-11.99\%$</span>)</strong>—with exact fold = Fiedler stability boundary (<span class="math-inline">$\lambda_2 = 0$</span> to <span class="math-inline">$5.8\times 10^{-10}\,\text{rad}$</span>) and immediate time-domain blackout at <span class="math-inline">$P_0 = 1.85$</span>.</td><td style="text-align:center"><a href="../../entries/grid-stability/000-baseline/"><code>000</code></a></td></tr><tr><td style="text-align:center"><strong>2</strong></td><td style="text-align:left"><strong>Low-Inertia GFL Cliff vs. Balanced GFM Restoration</strong></td><td style="text-align:left">Replacing synchronous machines with Grid-Following (GFL) inverters explodes COI RoCoF by <strong><span class="math-inline">$22.6\times$</span></strong> and deepens frequency nadir by <span class="math-inline">$3.9\times$</span> (<span class="math-inline">$100\%$</span> GFL). Placing a single GFM solely in exporting Area A concentrates <span class="math-inline">$81.0\%$</span> of droop there and causes a thin-margin first-swing tie-line blackout (<code>spread = 78.2 rad</code>), whereas moving it to importing Area B (<code>spread = 1.73 rad</code>) or deploying balanced multi-area GFM (<span class="math-inline">$\ge 33.3\%$</span>) restores synchrony and cuts RoCoF <span class="math-inline">$3.9\text{--}9.4\times$</span>.</td><td style="text-align:center"><a href="../../entries/grid-stability/000-baseline/"><code>000</code></a></td></tr><tr><td style="text-align:center"><strong>3</strong></td><td style="text-align:left"><strong>Import-Side Asymmetry Theorem (Linear <span class="math-inline">$H_2$</span> Blind Spot)</strong></td><td style="text-align:left">Exact linear <span class="math-inline">$H_2$</span> angle norms (<span class="math-inline">$[Q^T\delta, \omega]$</span> realization) are nearly insensitive to corridor flow direction (<code>Area A</code> <span class="math-inline">$4.397$</span> vs. <code>Area B</code> <span class="math-inline">$4.405$</span>) and rank <code>Area B only</code> worst, yet horizon-robust (<span class="math-inline">$T = 80$</span>, exact static check) nonlinear <span class="math-inline">$N-1$</span> survival proves <strong>importing-side GFM achieves <span class="math-inline">$\Delta P_{\text{crit}} = 2.285$</span></strong> unsaturated (<span class="math-inline">$3.14\times$</span> <code>Area A</code> <span class="math-inline">$0.728$</span>; <span class="math-inline">$+59\%$</span> over <code>Fiedler</code> <span class="math-inline">$1.435$</span>) and <strong><span class="math-inline">$2.118$</span></strong> under per-bus droop cap <span class="math-inline">$h_{\text{bus}} = 0.24$</span> (<span class="math-inline">$+59\%$</span> over <code>Fiedler</code> <span class="math-inline">$1.331$</span>).</td><td style="text-align:center"><a href="../../entries/grid-stability/001-gfm-placement-and-saturation/"><code>001</code></a></td></tr><tr><td style="text-align:center"><strong>4</strong></td><td style="text-align:left"><strong>Per-Bus Droop-Cap Sharing Advantage</strong></td><td style="text-align:left">Among balanced cross-corridor GFM allocations under equal per-bus primary-droop ceilings (<span class="math-inline">$h_{\text{bus}} = 0.24\,\text{pu}$</span>), concentrated 2-bus tie-line gateways drop <strong><span class="math-inline">$-21.6\%$</span></strong> (<code>1.400 -&gt; 1.097</code>), whereas distributed 6-bus GFM (<code>Uniform</code> <span class="math-inline">$1.328$</span>, <code>Fiedler</code> <span class="math-inline">$1.331$</span>) shares droop headroom across all inverters for <strong><span class="math-inline">$+21\%$</span></strong> higher fault survival.</td><td style="text-align:center"><a href="../../entries/grid-stability/001-gfm-placement-and-saturation/"><code>001</code></a></td></tr></tbody></table></div>
+<hr>
+<h2 id="2-documented-dead-ends-peer-review-corrections">2. Documented Dead Ends &amp; Peer-Review Corrections</h2>
+<ol><li><strong>Short-horizon (<span class="math-inline">$T = 26$</span>) survival classifier without static equilibrium check (Peer Review #4 C1–C3):</strong> Omitting the post-fault rotating-frame equilibrium check allowed ghost-crawl trajectories to pass <span class="math-inline">$T = 26$</span> before slipping at <span class="math-inline">$t = 30\text{--}44$</span> (inflating balanced thresholds above the <code>1.400/1.435</code> static bounds), while a late-window <code>max_om_diff &lt; 0.04</code> test falsely rejected slow-settling saturated cases (<code>Area B only</code> at <code>h_bus=0.24</code> was misclassified as <code>1.058</code> instead of its true <code>2.118</code>). Fixed with exact saturated <code>brentq</code> rotating-frame equilibrium verification + <span class="math-inline">$T = 80$</span> pole-slip check (verified to <span class="math-inline">$0.00$</span> diff at <span class="math-inline">$T = 120$</span>).</li><li><strong>Non-proportional <span class="math-inline">$M, D$</span> <span class="math-inline">$H_2$</span>-norm COI coupling bug (Peer Review #4 M1):</strong> Projecting out COI velocity assumed <span class="math-inline">$D \propto M$</span> (negligible <span class="math-inline">$&lt; 0.01\%$</span> on the 5 reported policies, <span class="math-inline">$-13.3\%$</span> on a non-proportional stress test). Fixed with the exact <span class="math-inline">$(2n - 1)$</span>-dimensional <span class="math-inline">$[Q_{\text{orth}}^T\delta, \omega]$</span> Lyapunov realization.</li><li><strong>Vacuous overdamped <code>dt</code> check &amp; droop-share arithmetic (Peer Review #4 M2, M6):</strong> Replaced steady-state COI nadir <code>dt</code> check with transient first-swing peak tie-line angle (<code>|diff| = 1.01e-10</code>), corrected <code>63%</code> → <code>81.0%</code> Area A droop share, and explicitly documented normalized dimensionless frequency units.</li></ol>
+<hr>
+<h2 id="3-verified-scope-open-problems">3. Verified Scope &amp; Open Problems</h2>
+<ul><li><strong>Model bounds:</strong> Lossless reactive lines (<span class="math-inline">$R/X = 0$</span>, constant <span class="math-inline">$|V_i| = 1$</span>), dimensionless normalized swing parameters, and primary-droop-only active-power saturation (virtual-inertia surges <span class="math-inline">$M_i\dot{\omega}_i$</span> and total semiconductor current <span class="math-inline">$|I_i|$</span> are unclipped).</li><li><strong>High-value next entries (<code>002+</code>):</strong><ol><li><strong>Full Current-Limited GFM + Reactive <span class="math-inline">$Q\text{--}V$</span> Coupling &amp; Explicit GFL PLL Instability:</strong> Clip total inverter current <span class="math-inline">$|I_i| \le I_{\max}$</span> (including first-swing virtual inertia!) and model voltage-angle coupling / weak-grid PLL loss of synchronism.</li><li><strong>Braess-Proof Topology Screening &amp; Adaptive Virtual-Impedance Mitigation:</strong> Design local inverter virtual-reactance control laws that dynamically relieve Braess phase frustration on stressed meshed corridors.</li></ol></li></ul>
+    </article>
+  </div>
+</main>
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <p><strong>marcelolx/math</strong> — Open-notebook computational physics &amp; engineering research. Code under MIT; notes &amp; figures under CC BY 4.0.</p>
+    <nav class="footer-links" aria-label="Footer navigation">
+      <a href="https://github.com/marcelolx/math/blob/main/grid-stability/SYNTHESIS.md" target="_blank" rel="noopener">View source</a>
+      <a href="../../syntheses/">Syntheses</a>
+      <a href="../../reviews/">Peer reviews</a>
+      <a href="../../methodology/">Methodology</a>
+      <a href="https://github.com/marcelolx/math/commit/80296ab" target="_blank" rel="noopener">Build 80296ab</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

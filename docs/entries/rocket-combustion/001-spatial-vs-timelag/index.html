@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#fffbf6">
+<title>Entry 001: Finite Flame Width vs. Causal Time-Lag Dispersion | Open Research Notebook</title>
+<meta name="description" content="Entry `000` (with DC-blocking $H_{\text{hp}}(s) = s/(s + 0.20)$ verified free of $k = 0$ roots) showed that a point flame at $n = 0.10, \zeta = 0.04$ leaves only **2.5%–3.2%** of $">
+<link rel="icon" type="image/svg+xml" href="../../../assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../assets/site.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false});"></script>
+</head>
+<body class="detail-page">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="../../../">
+      <img src="../../../assets/favicon.svg" alt="" width="28" height="28">
+      <span>Open Research Notebook</span>
+    </a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="../../../" aria-current="page">Entries</a>
+      <a href="../../../syntheses/">Syntheses</a>
+      <a href="../../../reviews/">Peer reviews</a>
+      <a href="../../../methodology/">Methodology</a>
+      <a href="https://github.com/marcelolx/math" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="container">
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="../../../">All entries</a>
+    <span aria-hidden="true">/</span>
+    <a href="../../../?category=rocket-combustion">Rocket combustion</a>
+    <span aria-hidden="true">/</span>
+    <span>Entry 001</span>
+  </nav>
+  <header class="article-header">
+    <h1>Finite Flame Width vs. Causal Time-Lag Dispersion</h1>
+    <p class="article-meta">
+      <span class="status" data-status="full">Audited · Review #1</span>
+      <span>Rocket Combustion Instability · Entry 001</span>
+      <span>2026-11-23</span>
+    </p>
+  </header>
+  <div class="article-layout">
+    <aside class="article-sidebar">
+      <section class="sidebar-section">
+        <h2>Verification &amp; links</h2>
+        <ul><li><a href="../../../reviews/">Peer review ledger (Review #1)</a></li><li><a href="https://github.com/marcelolx/math/commit/72e5c13" target="_blank" rel="noopener">Hardening commit <code>72e5c13</code></a></li><li><a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/sim/exp001_spatial_vs_timelag.py" target="_blank" rel="noopener">Verification script</a></li><li><a href="../../../syntheses/rocket-combustion/">Rocket combustion synthesis</a></li><li><a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/entries/001-spatial-vs-timelag.md" target="_blank" rel="noopener">Markdown source</a></li></ul>
+      </section>
+      <nav class="sidebar-section" aria-label="Track navigation">
+        <h2>Track navigation</h2>
+        <ul><li><a href="../../../entries/rocket-combustion/000-baseline/">&larr; Entry 000</a></li><li><a href="../../../entries/rocket-combustion/002-helmholtz-cavity/">Entry 002 &rarr;</a></li><li><a href="../../../?category=rocket-combustion">All rocket combustion entries</a></li></ul>
+      </nav>
+      <nav class="sidebar-section page-toc" aria-label="On this page"><h2>On this page</h2><ul><li class="toc-2"><a href="#1-target">1. Target</a></li><li class="toc-2"><a href="#2-the-math-assumptions">2. The Math &amp; Assumptions</a></li><li class="toc-3"><a href="#mechanism-1-local-pressure-coupling-finite-flame-width">Mechanism 1 — Local Pressure Coupling + Finite Flame Width <span class="math-inline">$\sigma_f$</span></a></li><li class="toc-3"><a href="#mechanism-2-injectorfeed-coupled-distributed-flame-width">Mechanism 2 — Injector/Feed-Coupled Distributed Flame Width <span class="math-inline">$\sigma_f$</span></a></li><li class="toc-3"><a href="#mechanism-3-local-coupling-causal-shifted-erlang-time-lag-spread">Mechanism 3 — Local Coupling + Causal Shifted Erlang-<span class="math-inline">$m$</span> Time-Lag Spread <span class="math-inline">$\sigma_\tau$</span></a></li><li class="toc-2"><a href="#3-the-verification">3. The Verification</a></li><li class="toc-3"><a href="#uniform-local-flame-threshold-verification">Uniform Local Flame Threshold Verification (<span class="math-inline">$n_c = 2\operatorname{arctanh}(\zeta) = 0.080043$</span>)</a></li><li class="toc-3"><a href="#case-d-comparison">Case D (<span class="math-inline">$x_f = 0.25, \bar{\tau} = 1.00, n = 0.10, \zeta = 0.04, \omega_{\text{hp}} = 0.20$</span>) Comparison</a></li><li class="toc-3"><a href="#full-domain-broadband-stability-recovery-on-grid-0-real-hits">Full-Domain Broadband (<span class="math-inline">$1L\text{--}12L$</span>) Stability Recovery on <span class="math-inline">$(x_f, \bar{\tau}) \in [0.05, 0.95] \times [0.05, 2.0]$</span> (<span class="math-inline">$31 \times 40$</span> grid, <code>0</code> real <span class="math-inline">$k = 0$</span> hits)</a></li><li class="toc-2"><a href="#4-verdict-dead-ends">4. Verdict &amp; Dead Ends</a></li></ul></nav>
+    </aside>
+    <article class="article-body prose">
+      <h2 id="1-target">1. Target</h2>
+<p>Entry <code>000</code> (with DC-blocking <span class="math-inline">$H_{\text{hp}}(s) = s/(s + 0.20)$</span> verified free of <span class="math-inline">$k = 0$</span> roots) showed that a point flame at <span class="math-inline">$n = 0.10, \zeta = 0.04$</span> leaves only <strong>2.5%–3.2%</strong> of <span class="math-inline">$(x_f, \tau)$</span> stable across modes <span class="math-inline">$1L\text{--}12L$</span> (an upper bound that tends to <span class="math-inline">$0\%$</span> as <span class="math-inline">$k_{\max} \to \infty$</span>).</p>
+<p>Here we compare <strong>three physical extensions</strong> under the exact same DC-blocked baseline to answer:</p>
+<blockquote><p><em>Does finite spatial flame thickness (<span class="math-inline">$\sigma_f$</span>) cure high-frequency harmonic instabilities, or do we need non-local feed-coupled spatial averaging / causal time-lag dispersion (<span class="math-inline">$\sigma_\tau$</span>)?</em></p></blockquote>
+<h2 id="2-the-math-assumptions">2. The Math &amp; Assumptions</h2>
+<p>All three models share <span class="math-inline">$H_{\text{hp}}(s) = s/(s + 0.20)$</span>, <span class="math-inline">$\zeta = 0.04$</span> (<span class="math-inline">$\alpha_0 = -\operatorname{arctanh}(\zeta) = -0.040021$</span>), and normalized spatial profile <span class="math-inline">$\int_0^1 w(x)\,dx = 1$</span>:</p>
+<h3 id="mechanism-1-local-pressure-coupling-finite-flame-width">Mechanism 1 — Local Pressure Coupling + Finite Flame Width <span class="math-inline">$\sigma_f$</span></h3>
+<div class="math-block">$$
+\dot{Q}_{\text{loc}}(x, t) = n\,w_{\sigma_f}(x)\,P_{\text{ac}}(x, t - \tau)
+$$</div>
+<p>In the diagonal modal Rayleigh approximation, the spatial coupling factor is:</p>
+<div class="math-block">$$
+I_k[w] = \int_0^1 w(x)\cos^2(k\pi x)\,dx = \frac{1}{2} + \frac{1}{2}\int_0^1 w(x)\cos(2k\pi x)\,dx \xrightarrow{k \to \infty} \frac{1}{2}
+$$</div>
+<p>Because <span class="math-inline">$I_k[w] \to \frac{1}{2}$</span> (not <span class="math-inline">$0$</span>), local spatial smearing obeys a sharp asymptotic threshold:</p>
+<div class="math-block">$$
+n_c = 2\operatorname{arctanh}(\zeta) \approx 0.080043
+$$</div>
+<p>For <span class="math-inline">$n &gt; n_c$</span>, <strong>no smooth flame profile <span class="math-inline">$w(x)$</span></strong> can stabilize high-<span class="math-inline">$k$</span> modes under single-lag local coupling (verified exactly for uniform <span class="math-inline">$w \equiv 1$</span> via <span class="math-inline">$\kappa\sinh\kappa + \zeta s\cosh\kappa = 0$</span>, <span class="math-inline">$\kappa = \sqrt{s(s - n H_{\text{hp}}(s) e^{-s\tau})}$</span>, and directly via 1D PDE for Gaussian <span class="math-inline">$w_{\sigma_f}$</span>).</p>
+<h3 id="mechanism-2-injectorfeed-coupled-distributed-flame-width">Mechanism 2 — Injector/Feed-Coupled Distributed Flame Width <span class="math-inline">$\sigma_f$</span></h3>
+<div class="math-block">$$
+\dot{Q}_{\text{inj}}(x, t) = n\,w_{\sigma_f}(x)\,P_{\text{ac}}(0, t - \tau)
+$$</div>
+<p>Exact Green&#x27;s-function dispersion:</p>
+<div class="math-block">$$
+\sinh(s) + \zeta\cosh(s) = n\,H_{\text{hp}}(s)\,e^{-s\tau}\int_0^1 w(\xi)\Big[\cosh\big(s(1-\xi)\big) + \zeta\sinh\big(s(1-\xi)\big)\Big]\,d\xi
+$$</div>
+<p>Modal driving scales with <span class="math-inline">$\hat{w}_k = \int_0^1 w(x)\cos(k\pi x)\,dx \sim \cos(k\pi x_f)e^{-\frac{1}{2}(k\pi\sigma_f)^2}$</span> (super-exponential high-<span class="math-inline">$k$</span> cutoff).</p>
+<h3 id="mechanism-3-local-coupling-causal-shifted-erlang-time-lag-spread">Mechanism 3 — Local Coupling + Causal Shifted Erlang-<span class="math-inline">$m$</span> Time-Lag Spread <span class="math-inline">$\sigma_\tau$</span></h3>
+<p>Dead time <span class="math-inline">$\tau_0 = \max(0, \bar{\tau} - \tau_d)$</span> plus an <span class="math-inline">$m = 4$</span>-stage Erlang cascade of mean <span class="math-inline">$\tau_d = \min(\bar{\tau}, \sqrt{m}\sigma_\tau)$</span> (preserving exact mean lag <span class="math-inline">$\bar{\tau}$</span> across the full domain <span class="math-inline">$\bar{\tau} \in [0.05, 2.0]$</span> without violating causality):</p>
+<div class="math-block">$$
+\hat{g}(s) = \frac{e^{-s\tau_0}}{\left(1 + \frac{s\tau_d}{m}\right)^m}, \qquad \sigma_\tau^*(k) \approx \frac{\sqrt{m}}{k\pi}\sqrt{\left(\frac{n}{\operatorname{arctanh}(\zeta)}\right)^{2/m} - 1}
+$$</div>
+<p>This <strong>first-order perturbation bound</strong> predicts <span class="math-inline">$\sigma_\tau^*(4) \approx \mathbf{0.1213}$</span> to damp <span class="math-inline">$4L$</span> and all higher harmonics unconditionally.</p>
+<h2 id="3-the-verification">3. The Verification</h2>
+<p>Reproduce from the repo root:</p>
+<pre><code class="language-bash">uv run python rocket-combustion/sim/exp001_spatial_vs_timelag.py</code></pre>
+<h3 id="uniform-local-flame-threshold-verification">Uniform Local Flame Threshold Verification (<span class="math-inline">$n_c = 2\operatorname{arctanh}(\zeta) = 0.080043$</span>)</h3>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">Regime</th><th style="text-align:center"><span class="math-inline">$n$</span></th><th style="text-align:center">Exact <span class="math-inline">$4L$</span> <span class="math-inline">$\alpha$</span></th><th style="text-align:center">PDE LSQ <span class="math-inline">$4L$</span> <span class="math-inline">$\alpha$</span></th><th style="text-align:center"><span class="math-inline">$|\Delta\alpha|$</span></th><th style="text-align:center">Exact <span class="math-inline">$8L$</span> <span class="math-inline">$\alpha$</span></th><th style="text-align:left">Outcome</th></tr></thead><tbody><tr><td style="text-align:left">Above threshold (<span class="math-inline">$n &gt; n_c$</span>)</td><td style="text-align:center"><span class="math-inline">$0.10$</span></td><td style="text-align:center"><span class="math-inline">$+0.009495$</span></td><td style="text-align:center"><span class="math-inline">$+0.009530$</span></td><td style="text-align:center"><span class="math-inline">$3.5\times 10^{-5}$</span></td><td style="text-align:center"><span class="math-inline">$+0.009503$</span></td><td style="text-align:left"><strong>Unstable</strong></td></tr><tr><td style="text-align:left">Below threshold (<span class="math-inline">$n &lt; n_c$</span>)</td><td style="text-align:center"><span class="math-inline">$0.07$</span></td><td style="text-align:center"><span class="math-inline">$-0.004859$</span></td><td style="text-align:center"><span class="math-inline">$-0.004823$</span></td><td style="text-align:center"><span class="math-inline">$3.6\times 10^{-5}$</span></td><td style="text-align:center"><span class="math-inline">$-0.004853$</span></td><td style="text-align:left"><strong>Stable</strong></td></tr></tbody></table></div>
+<h3 id="case-d-comparison">Case D (<span class="math-inline">$x_f = 0.25, \bar{\tau} = 1.00, n = 0.10, \zeta = 0.04, \omega_{\text{hp}} = 0.20$</span>) Comparison</h3>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">Model</th><th style="text-align:left">Method for Analytic Col</th><th style="text-align:left">Parameter</th><th style="text-align:center">Analytic <span class="math-inline">$4L$</span> <span class="math-inline">$\alpha$</span></th><th style="text-align:center">PDE LSQ <span class="math-inline">$4L$</span> <span class="math-inline">$\alpha$</span></th><th style="text-align:center"><span class="math-inline">$\max_{k \le 12} \alpha_k$</span></th><th style="text-align:left">Verdict</th></tr></thead><tbody><tr><td style="text-align:left">Entry <code>000</code> Point flame</td><td style="text-align:left">Exact dispersion</td><td style="text-align:left"><span class="math-inline">$\sigma = 0$</span></td><td style="text-align:center"><span class="math-inline">$+0.054707$</span></td><td style="text-align:center"><span class="math-inline">$+0.054756$</span></td><td style="text-align:center"><span class="math-inline">$+0.0547$</span></td><td style="text-align:left">Unstable (<span class="math-inline">$4L, 8L, 12L$</span>)</td></tr><tr><td style="text-align:left"><strong>Mech 1:</strong> Local Gaussian</td><td style="text-align:left">Diagonal Rayleigh approx</td><td style="text-align:left"><span class="math-inline">$\sigma_f = 0.12$</span></td><td style="text-align:center"><span class="math-inline">$+0.009605$</span></td><td style="text-align:center"><span class="math-inline">$+0.009646$</span></td><td style="text-align:center"><span class="math-inline">$+0.0096$</span></td><td style="text-align:left"><strong>FAILS</strong> (even modes grow)</td></tr><tr><td style="text-align:left"><strong>Mech 2:</strong> Injector Gaussian</td><td style="text-align:left">Exact Green&#x27;s-fn dispersion</td><td style="text-align:left"><span class="math-inline">$\sigma_f = 0.12$</span></td><td style="text-align:center"><span class="math-inline">$-0.077004$</span></td><td style="text-align:center"><span class="math-inline">$-0.076939$</span></td><td style="text-align:center"><span class="math-inline">$-0.0012$</span></td><td style="text-align:left"><strong>STABLE</strong> (<span class="math-inline">$3L$</span> near margin)</td></tr><tr><td style="text-align:left"><strong>Mech 3:</strong> Causal Erlang-4</td><td style="text-align:left">Exact dispersion (<span class="math-inline">$k=0$</span> checked)</td><td style="text-align:left"><span class="math-inline">$\sigma_\tau = 0.15$</span></td><td style="text-align:center"><span class="math-inline">$-0.019137$</span></td><td style="text-align:center"><span class="math-inline">$-0.019125$</span></td><td style="text-align:center"><span class="math-inline">$-0.0191$</span></td><td style="text-align:left"><strong>STABLE</strong> (all modes damped)</td></tr></tbody></table></div>
+<figure class="md-figure"><a href="../../../assets/figures/rocket-combustion/exp001_three_mechanisms.png" target="_blank" rel="noopener"><img src="../../../assets/figures/rocket-combustion/exp001_three_mechanisms.png" alt="Three Mechanisms Comparison on Case D" loading="lazy"></a><figcaption>Three Mechanisms Comparison on Case D</figcaption></figure>
+<h3 id="full-domain-broadband-stability-recovery-on-grid-0-real-hits">Full-Domain Broadband (<span class="math-inline">$1L\text{--}12L$</span>) Stability Recovery on <span class="math-inline">$(x_f, \bar{\tau}) \in [0.05, 0.95] \times [0.05, 2.0]$</span> (<span class="math-inline">$31 \times 40$</span> grid, <code>0</code> real <span class="math-inline">$k = 0$</span> hits)</h3>
+<div class="table-wrap"><table><thead><tr><th style="text-align:center">Dispersion Width</th><th style="text-align:center">Mech 1: Local Spatial <span class="math-inline">$\sigma_f$</span> <em>(diag. approx, <span class="math-inline">$k \le 12$</span> UB)</em></th><th style="text-align:center">Mech 3: Causal Erlang-4 <span class="math-inline">$\sigma_\tau$</span> <em>(exact <span class="math-inline">$k \le 12$</span>, causal cap <span class="math-inline">$\bar{\tau}/2$</span>)</em></th></tr></thead><tbody><tr><td style="text-align:center"><span class="math-inline">$0.00$</span></td><td style="text-align:center">—</td><td style="text-align:center"><span class="math-inline">$3.2\%$</span> <em>(UB; <span class="math-inline">$k &gt; 12$</span> unstable)</em></td></tr><tr><td style="text-align:center"><span class="math-inline">$0.02 / 0.04$</span></td><td style="text-align:center"><span class="math-inline">$2.7\%$</span> (<span class="math-inline">$\sigma_f=0.02$</span>)</td><td style="text-align:center"><span class="math-inline">$15.7\%$</span> (<span class="math-inline">$\sigma_\tau=0.04$</span>)</td></tr><tr><td style="text-align:center"><span class="math-inline">$0.05 / 0.08$</span></td><td style="text-align:center"><span class="math-inline">$2.1\%$</span> (<span class="math-inline">$\sigma_f=0.05$</span>) / <span class="math-inline">$2.6\%$</span> (<span class="math-inline">$\sigma_f=0.08$</span>)</td><td style="text-align:center"><span class="math-inline">$51.3\%$</span> (<span class="math-inline">$\sigma_\tau=0.08$</span>)</td></tr><tr><td style="text-align:center"><span class="math-inline">$0.12$</span></td><td style="text-align:center"><span class="math-inline">$1.9\%$</span></td><td style="text-align:center"><span class="math-inline">$67.7\%$</span></td></tr><tr><td style="text-align:center"><span class="math-inline">$0.15 / 0.16$</span></td><td style="text-align:center"><span class="math-inline">$1.8\%$</span> (<span class="math-inline">$\sigma_f=0.16$</span>)</td><td style="text-align:center"><strong><span class="math-inline">$73.9\%$</span></strong> (<span class="math-inline">$\sigma_\tau=0.15$</span>)</td></tr><tr><td style="text-align:center"><span class="math-inline">$0.20$</span></td><td style="text-align:center"><strong><span class="math-inline">$1.3\%$</span> (dead end; <span class="math-inline">$\to 0\%$</span> as <span class="math-inline">$k_{\max}\to\infty$</span>)</strong></td><td style="text-align:center"><strong><span class="math-inline">$80.2\%$</span></strong></td></tr></tbody></table></div>
+<figure class="md-figure"><a href="../../../assets/figures/rocket-combustion/exp001_stability_recovery.png" target="_blank" rel="noopener"><img src="../../../assets/figures/rocket-combustion/exp001_stability_recovery.png" alt="Broadband Stability Recovery and Recovered Map" loading="lazy"></a><figcaption>Broadband Stability Recovery and Recovered Map</figcaption></figure>
+<p>Full metrics: <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/results/exp001_metrics.json" target="_blank" rel="noopener"><code>../results/exp001_metrics.json</code></a>.</p>
+<h2 id="4-verdict-dead-ends">4. Verdict &amp; Dead Ends</h2>
+<ul><li><strong>Clean negative result (Mechanism 1):</strong> Widening a <em>locally</em> pressure-coupled flame cannot stabilize high-<span class="math-inline">$k$</span> harmonics whenever <span class="math-inline">$n &gt; 2\operatorname{arctanh}(\zeta) = 0.08004$</span>; on the full domain <span class="math-inline">$\bar{\tau} \in [0.05, 2.0]$</span>, even the truncated <span class="math-inline">$k \le 12$</span> upper bound stays at <strong>1.3%–2.7%</strong>.</li><li><strong>What worked (Mechanisms 2 &amp; 3):</strong><ul><li>Causal Erlang-4 time-lag dispersion (<span class="math-inline">$\sigma_\tau$</span>) cuts off <span class="math-inline">$k \ge 4$</span> cleanly past <span class="math-inline">$\sigma_\tau^*(4) \approx 0.121$</span>, lifting full-domain <span class="math-inline">$1L\text{--}12L$</span> stability (including the <span class="math-inline">$\bar{\tau} &lt; 0.45$</span> <span class="math-inline">$1L$</span> lobe!) to <strong>73.9%</strong> at <span class="math-inline">$\sigma_\tau = 0.15$</span> and <strong>80.2%</strong> at <span class="math-inline">$\sigma_\tau = 0.20$</span> with zero <span class="math-inline">$k = 0$</span> instabilities.</li><li>Because low-frequency modes (<span class="math-inline">$1L$</span> at <span class="math-inline">$\bar{\tau} &lt; 0.45$</span>, and marginal <span class="math-inline">$2L$</span> in Case C) resist time-lag dispersion, <strong>Entry <code>002</code></strong> adds a faceplate Helmholtz acoustic cavity targeting <span class="math-inline">$1L$</span>.</li></ul></li></ul>
+    </article>
+  </div>
+</main>
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <p><strong>marcelolx/math</strong> — Open-notebook computational physics &amp; engineering research. Code under MIT; notes &amp; figures under CC BY 4.0.</p>
+    <nav class="footer-links" aria-label="Footer navigation">
+      <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/entries/001-spatial-vs-timelag.md" target="_blank" rel="noopener">View source</a>
+      <a href="../../../syntheses/">Syntheses</a>
+      <a href="../../../reviews/">Peer reviews</a>
+      <a href="../../../methodology/">Methodology</a>
+      <a href="https://github.com/marcelolx/math/commit/80296ab" target="_blank" rel="noopener">Build 80296ab</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

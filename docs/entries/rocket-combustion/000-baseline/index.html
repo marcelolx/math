@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#fffbf6">
+<title>Entry 000: 1D Longitudinal Combustor Baseline (DC-Blocked Crocco $n$–$\tau$) | Open Research Notebook</title>
+<meta name="description" content="Build and cross-verify a clean, trustworthy 1D longitudinal rocket combustor baseline before adding spatial/temporal dispersion, acoustic cavities, or nonlinearities: Derive the **">
+<link rel="icon" type="image/svg+xml" href="../../../assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../assets/site.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false});"></script>
+</head>
+<body class="detail-page">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="../../../">
+      <img src="../../../assets/favicon.svg" alt="" width="28" height="28">
+      <span>Open Research Notebook</span>
+    </a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="../../../" aria-current="page">Entries</a>
+      <a href="../../../syntheses/">Syntheses</a>
+      <a href="../../../reviews/">Peer reviews</a>
+      <a href="../../../methodology/">Methodology</a>
+      <a href="https://github.com/marcelolx/math" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="container">
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="../../../">All entries</a>
+    <span aria-hidden="true">/</span>
+    <a href="../../../?category=rocket-combustion">Rocket combustion</a>
+    <span aria-hidden="true">/</span>
+    <span>Entry 000</span>
+  </nav>
+  <header class="article-header">
+    <h1>1D Longitudinal Combustor Baseline (DC-Blocked Crocco <span class="math-inline">$n$</span>–<span class="math-inline">$\tau$</span>)</h1>
+    <p class="article-meta">
+      <span class="status" data-status="full">Audited · Review #1</span>
+      <span>Rocket Combustion Instability · Entry 000</span>
+      <span>2026-11-23</span>
+    </p>
+  </header>
+  <div class="article-layout">
+    <aside class="article-sidebar">
+      <section class="sidebar-section">
+        <h2>Verification &amp; links</h2>
+        <ul><li><a href="../../../reviews/">Peer review ledger (Review #1)</a></li><li><a href="https://github.com/marcelolx/math/commit/72e5c13" target="_blank" rel="noopener">Hardening commit <code>72e5c13</code></a></li><li><a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/sim/baseline_1d_crocco.py" target="_blank" rel="noopener">Verification script</a></li><li><a href="../../../syntheses/rocket-combustion/">Rocket combustion synthesis</a></li><li><a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/entries/000-baseline.md" target="_blank" rel="noopener">Markdown source</a></li></ul>
+      </section>
+      <nav class="sidebar-section" aria-label="Track navigation">
+        <h2>Track navigation</h2>
+        <ul><li><a href="../../../entries/rocket-combustion/001-spatial-vs-timelag/">Entry 001 &rarr;</a></li><li><a href="../../../?category=rocket-combustion">All rocket combustion entries</a></li></ul>
+      </nav>
+      <nav class="sidebar-section page-toc" aria-label="On this page"><h2>On this page</h2><ul><li class="toc-2"><a href="#1-target">1. Target</a></li><li class="toc-2"><a href="#2-the-math-assumptions">2. The Math &amp; Assumptions</a></li><li class="toc-3"><a href="#governing-equations-dimensionless">Governing Equations (Dimensionless)</a></li><li class="toc-3"><a href="#physical-dc-blocking-high-pass-filter">Physical DC-Blocking High-Pass Filter (<span class="math-inline">$n(0) = 0$</span>)</a></li><li class="toc-3"><a href="#boundary-conditions-exact-rayleigh-energy-balance">Boundary Conditions &amp; Exact Rayleigh Energy Balance</a></li><li class="toc-3"><a href="#exact-eigenvalue-dispersion-relation">Exact Eigenvalue Dispersion Relation</a></li><li class="toc-3"><a href="#intentional-simplifications">Intentional Simplifications</a></li><li class="toc-2"><a href="#3-the-verification">3. The Verification</a></li><li class="toc-3"><a href="#real-axis-bulk-mode-audit-case-b">Real-Axis <span class="math-inline">$k = 0$</span> Bulk-Mode Audit (Case B: <span class="math-inline">$n = 0.10, \tau = 0.20, x_f = 0.1475$</span>)</a></li><li class="toc-3"><a href="#direct-pde-rk4-vs-exact-dispersion-damped-sinusoid-lsq-fit">Direct PDE (<span class="math-inline">$N = 200$</span>, RK4, <span class="math-inline">$\text{CFL} = 0.25$</span>) vs. Exact Dispersion (Damped-Sinusoid LSQ Fit)</a></li><li class="toc-3"><a href="#multi-mode-stability-maps">Multi-Mode Stability Maps (<span class="math-inline">$(x_f, \tau) \in [0.05, 0.95] \times [0, 2.0]$</span>, <span class="math-inline">$n = 0.10, \zeta = 0.04$</span>)</a></li><li class="toc-2"><a href="#4-verdict-dead-ends">4. Verdict &amp; Dead Ends</a></li></ul></nav>
+    </aside>
+    <article class="article-body prose">
+      <h2 id="1-target">1. Target</h2>
+<p>Build and cross-verify a clean, trustworthy 1D longitudinal rocket combustor baseline before adding spatial/temporal dispersion, acoustic cavities, or nonlinearities:</p>
+<ol><li>Derive the <strong>exact dispersion relation</strong> for a 1D closed–choked chamber with localized, DC-blocked Crocco <span class="math-inline">$n$</span>–<span class="math-inline">$\tau$</span> pressure-coupled heat release.</li><li>Audit the static <span class="math-inline">$k = 0$</span> bulk mode (showing why choked-feed DC regulation <span class="math-inline">$n(0) = 0$</span> is physically mandatory) and verify zero positive real roots across all stability maps.</li><li>Verify an <strong>energy-conserving staggered-grid time-domain PDE solver</strong> against exact eigenvalues using a damped-sinusoid least-squares estimator across cold flow, <span class="math-inline">$1L$</span> instability, and multi-mode harmonic takeover (<span class="math-inline">$2L$</span>, <span class="math-inline">$4L$</span>).</li></ol>
+<h2 id="2-the-math-assumptions">2. The Math &amp; Assumptions</h2>
+<h3 id="governing-equations-dimensionless">Governing Equations (Dimensionless)</h3>
+<p>Scaling axial distance by chamber length <span class="math-inline">$L$</span>, time by acoustic transit time <span class="math-inline">$L/\bar{c}$</span>, pressure by <span class="math-inline">$\bar{\rho}\bar{c}^2$</span>, and velocity by <span class="math-inline">$\bar{c}$</span>, the linearized 1D zero-bulk-Mach acoustic equations are:</p>
+<div class="math-block">$$
+\frac{\partial U}{\partial t} + \frac{\partial P}{\partial x} = 0, \qquad \frac{\partial P}{\partial t} + \frac{\partial U}{\partial x} = n\,\delta(x - x_f)\,P_{\text{ac}}(x_f, t - \tau), \qquad x \in [0, 1]
+$$</div>
+<h3 id="physical-dc-blocking-high-pass-filter">Physical DC-Blocking High-Pass Filter (<span class="math-inline">$n(0) = 0$</span>)</h3>
+<p>Without DC blocking, a pure pressure-coupled law <span class="math-inline">$\dot{Q} = n P(x_f, t-\tau)$</span> has unit gain at <span class="math-inline">$\omega = 0$</span>, giving <span class="math-inline">$F(0) = \zeta - n &lt; 0$</span> for all <span class="math-inline">$n &gt; \zeta$</span> and creating an unphysical static <span class="math-inline">$k = 0$</span> thermal-runaway root (<span class="math-inline">$s = +0.05905$</span> on Case B). Real choked-feed liquid rocket injectors hold mean mass flow constant at <span class="math-inline">$\omega = 0$</span>; we enforce this consistently across Entries <code>000</code>–<code>003</code> with a causal high-pass filter (<span class="math-inline">$\omega_{\text{hp}} = 0.20 \ll \pi$</span>):</p>
+<div class="math-block">$$
+\frac{d\bar{P}_f}{dt} = \omega_{\text{hp}}\big(P(x_f, t) - \bar{P}_f\big), \qquad P_{\text{ac}} = P(x_f, t) - \bar{P}_f, \qquad H_{\text{hp}}(s) = \frac{s}{s + \omega_{\text{hp}}}
+$$</div>
+<p>At <span class="math-inline">$1L$</span> (<span class="math-inline">$\omega = \pi$</span>), <span class="math-inline">$|H_{\text{hp}}(i\pi)| = 0.9980$</span> with a known phase lead of <span class="math-inline">$+3.64^\circ$</span> (<span class="math-inline">$\Delta\tau_{\text{eff}} \approx 0.020$</span>).</p>
+<h3 id="boundary-conditions-exact-rayleigh-energy-balance">Boundary Conditions &amp; Exact Rayleigh Energy Balance</h3>
+<ul><li><strong>Stiff injector faceplate (<span class="math-inline">$x = 0$</span>):</strong> <span class="math-inline">$U(0, t) = 0$</span></li><li><strong>Lumped nozzle/end acoustic admittance (<span class="math-inline">$x = 1$</span>):</strong> <span class="math-inline">$U(1, t) = \zeta\,P(1, t)$</span> with <span class="math-inline">$\zeta = 0.04$</span> (cold damping <span class="math-inline">$\alpha_0 = -\operatorname{arctanh}(\zeta) = -0.040021$</span>). <em>Note:</em> Treating <span class="math-inline">$\zeta = 0.04$</span> as a lumped end loss (choked nozzle + wall/liner losses) keeps bulk mean Mach <span class="math-inline">$\bar{M}$</span> small so convective <span class="math-inline">$\mathcal{O}(\bar{M}^2)$</span> frequency/damping shifts remain minor; attributing <span class="math-inline">$\zeta = 0.04$</span> purely to an isentropic choked nozzle at <span class="math-inline">$\gamma = 1.25$</span> would require <span class="math-inline">$\bar{M} = 0.32$</span>, where bulk advection <span class="math-inline">$(1 - \bar{M}^2) \approx 0.90$</span> would shift frequencies and damping by <span class="math-inline">$\sim 10\%$</span>.</li></ul>
+<p>Integrating <span class="math-inline">$P P_t + U U_t$</span> over <span class="math-inline">$[0, 1]$</span> yields the exact discrete &amp; continuum <strong>Rayleigh energy balance</strong>:</p>
+<div class="math-block">$$
+\frac{dE}{dt} = \underbrace{n\,P(x_f, t)\,P_{\text{ac}}(x_f, t - \tau)}_{\text{Rayleigh driving } \mathcal{R}(t)} - \underbrace{\zeta\,P(1, t)^2}_{\text{End acoustic loss } \mathcal{D}(t)}, \qquad E = \frac{1}{2}\int_0^1 (P^2 + U^2)\,dx
+$$</div>
+<h3 id="exact-eigenvalue-dispersion-relation">Exact Eigenvalue Dispersion Relation</h3>
+<div class="math-block">$$
+\sinh(s) + \zeta \cosh(s) = n\,H_{\text{hp}}(s)\,e^{-s\tau}\cosh(s x_f)\Big[\cosh\big(s(1 - x_f)\big) + \zeta \sinh\big(s(1 - x_f)\big)\Big]
+$$</div>
+<h3 id="intentional-simplifications">Intentional Simplifications</h3>
+<ul><li>1D longitudinal acoustics only; zero bulk mean-flow advection (<span class="math-inline">$\mathcal{O}(\bar{M}^2)$</span> omitted).</li><li>Linearized bulk acoustics and linear heat release; infinitesimally thin flame sheet (<span class="math-inline">$\delta(x - x_f)$</span>) and frequency-independent end admittance <span class="math-inline">$\zeta$</span>.</li></ul>
+<h2 id="3-the-verification">3. The Verification</h2>
+<p>Reproduce from the repo root:</p>
+<pre><code class="language-bash">uv sync
+uv run python rocket-combustion/sim/baseline_1d_crocco.py</code></pre>
+<h3 id="real-axis-bulk-mode-audit-case-b">Real-Axis <span class="math-inline">$k = 0$</span> Bulk-Mode Audit (Case B: <span class="math-inline">$n = 0.10, \tau = 0.20, x_f = 0.1475$</span>)</h3>
+<ul><li><strong>Unfiltered (<span class="math-inline">$H_{\text{hp}} \equiv 1$</span>):</strong> positive real root at <span class="math-inline">$s = \mathbf{+0.05905}$</span> (static runaway dominates all acoustic modes).</li><li><strong>DC-blocked (<span class="math-inline">$\omega_{\text{hp}} = 0.20$</span>):</strong> <strong>zero</strong> positive real roots on <span class="math-inline">$s \in [0, 3]$</span> (verified across all 4 validation cases and all 3,807 map grid points).</li></ul>
+<h3 id="direct-pde-rk4-vs-exact-dispersion-damped-sinusoid-lsq-fit">Direct PDE (<span class="math-inline">$N = 200$</span>, RK4, <span class="math-inline">$\text{CFL} = 0.25$</span>) vs. Exact Dispersion (Damped-Sinusoid LSQ Fit)</h3>
+<div class="table-wrap"><table><thead><tr><th style="text-align:left">Case</th><th style="text-align:left">Parameters (<span class="math-inline">$n, \tau, x_{f,\text{grid}}$</span>)</th><th style="text-align:center">Mode</th><th style="text-align:center">Exact <span class="math-inline">$s = \alpha + i\omega$</span></th><th style="text-align:center">PDE LSQ Fit <span class="math-inline">$s = \alpha + i\omega$</span></th><th style="text-align:center"><span class="math-inline">$|\Delta\alpha|$</span></th><th style="text-align:center">Energy Balance Err</th></tr></thead><tbody><tr><td style="text-align:left"><strong>A: Cold flow</strong></td><td style="text-align:left"><span class="math-inline">$0.00,\ 0.20,\ 0.1475$</span></td><td style="text-align:center"><span class="math-inline">$1L$</span></td><td style="text-align:center"><span class="math-inline">$-0.040021 + 3.14159i$</span></td><td style="text-align:center"><span class="math-inline">$-0.040018 + 3.14155i$</span></td><td style="text-align:center"><span class="math-inline">$3.1\times 10^{-6}$</span></td><td style="text-align:center"><span class="math-inline">$6.3\times 10^{-7}$</span></td></tr><tr><td style="text-align:left"><strong>B: <span class="math-inline">$1L$</span> driven</strong></td><td style="text-align:left"><span class="math-inline">$0.10,\ 0.20,\ 0.1475$</span></td><td style="text-align:center"><span class="math-inline">$1L$</span></td><td style="text-align:center"><span class="math-inline">$+0.025215 + 3.09829i$</span></td><td style="text-align:center"><span class="math-inline">$+0.025221 + 3.09824i$</span></td><td style="text-align:center"><span class="math-inline">$6.4\times 10^{-6}$</span></td><td style="text-align:center"><span class="math-inline">$9.6\times 10^{-6}$</span></td></tr><tr><td style="text-align:left"><strong>C: <span class="math-inline">$2L$</span> takeover</strong></td><td style="text-align:left"><span class="math-inline">$0.10,\ 1.00,\ 0.0975$</span></td><td style="text-align:center"><span class="math-inline">$2L$</span></td><td style="text-align:center"><span class="math-inline">$+0.025320 + 6.28254i$</span></td><td style="text-align:center"><span class="math-inline">$+0.025342 + 6.28227i$</span></td><td style="text-align:center"><span class="math-inline">$2.2\times 10^{-5}$</span></td><td style="text-align:center"><span class="math-inline">$8.9\times 10^{-5}$</span></td></tr><tr><td style="text-align:left"><strong>D: <span class="math-inline">$4L$</span> sneak-through</strong></td><td style="text-align:left"><span class="math-inline">$0.10,\ 1.00,\ 0.2475$</span></td><td style="text-align:center"><span class="math-inline">$4L$</span></td><td style="text-align:center"><span class="math-inline">$+0.054707 + 12.56794i$</span></td><td style="text-align:center"><span class="math-inline">$+0.054756 + 12.56600i$</span></td><td style="text-align:center"><span class="math-inline">$4.9\times 10^{-5}$</span></td><td style="text-align:center"><span class="math-inline">$3.4\times 10^{-5}$</span></td></tr></tbody></table></div>
+<p>Full metrics: <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/results/baseline_metrics.json" target="_blank" rel="noopener"><code>../results/baseline_metrics.json</code></a>.</p>
+<figure class="md-figure"><a href="../../../assets/figures/rocket-combustion/baseline_pde_validation.png" target="_blank" rel="noopener"><img src="../../../assets/figures/rocket-combustion/baseline_pde_validation.png" alt="PDE vs Exact Dispersion Verification" loading="lazy"></a><figcaption>PDE vs Exact Dispersion Verification</figcaption></figure>
+<h3 id="multi-mode-stability-maps">Multi-Mode Stability Maps (<span class="math-inline">$(x_f, \tau) \in [0.05, 0.95] \times [0, 2.0]$</span>, <span class="math-inline">$n = 0.10, \zeta = 0.04$</span>)</h3>
+<p>With <span class="math-inline">$k = 0$</span> rigorously stable (<code>0</code> real-axis hits), the linearly stable area collapses rapidly as higher longitudinal harmonics are included <em>(each truncated value is an upper bound for <span class="math-inline">$k &gt; k_{\max}$</span>)</em>:</p>
+<ul><li><strong><span class="math-inline">$1L$</span> only:</strong> <strong>83.1%</strong></li><li><strong>Modes <span class="math-inline">$1L\text{--}4L$</span>:</strong> <strong>45.6%</strong> <em>(upper bound)</em></li><li><strong>Modes <span class="math-inline">$1L\text{--}8L$</span>:</strong> <strong>14.9%</strong> <em>(upper bound)</em></li><li><strong>Modes <span class="math-inline">$1L\text{--}12L$</span>:</strong> <strong>2.5%</strong> <em>(upper bound; tends toward <span class="math-inline">$0\%$</span> as <span class="math-inline">$k_{\max} \to \infty$</span>)</em></li></ul>
+<figure class="md-figure"><a href="../../../assets/figures/rocket-combustion/baseline_stability_map.png" target="_blank" rel="noopener"><img src="../../../assets/figures/rocket-combustion/baseline_stability_map.png" alt="Multi-Mode Stability Maps" loading="lazy"></a><figcaption>Multi-Mode Stability Maps</figcaption></figure>
+<h2 id="4-verdict-dead-ends">4. Verdict &amp; Dead Ends</h2>
+<ul><li><strong>What worked:</strong><ul><li>Applying <span class="math-inline">$H_{\text{hp}}(s) = s/(s + 0.20)$</span> eliminates the unphysical <span class="math-inline">$k = 0$</span> bulk runaway while keeping the exact discrete Rayleigh energy balance accurate to <span class="math-inline">$10^{-7}\text{--}10^{-5}$</span>.</li><li>Switching to a damped-sinusoid least-squares estimator verifies exact dispersion growth rates to <strong><span class="math-inline">$3.1\times 10^{-6}\text{--}4.9\times 10^{-5}$</span></strong> across all four cases.</li></ul></li><li><strong>Key pathology uncovered:</strong><ul><li><strong>Point-Flame Harmonic Whack-a-Mole:</strong> Tuning a single <span class="math-inline">$(x_f, \tau)$</span> cannot stabilize all modes when <span class="math-inline">$n &gt; \zeta$</span>: damping <span class="math-inline">$1L$</span> triggers <span class="math-inline">$2L$</span> (Case C), and placing <span class="math-inline">$x_f$</span> on the <span class="math-inline">$2L$</span> node unleashes the <span class="math-inline">$4L, 8L, 12L, \dots$</span> comb (Case D), shrinking the stable area toward <span class="math-inline">$0\%$</span> as <span class="math-inline">$k_{\max}$</span> grows.</li></ul></li><li><strong>Next hypothesis (<code>001</code>):</strong><ul><li>Test whether finite axial flame width (<span class="math-inline">$\sigma_f$</span>) or causal time-lag dispersion (<span class="math-inline">$\sigma_\tau$</span>) cures this high-frequency harmonic instability.</li></ul></li></ul>
+    </article>
+  </div>
+</main>
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <p><strong>marcelolx/math</strong> — Open-notebook computational physics &amp; engineering research. Code under MIT; notes &amp; figures under CC BY 4.0.</p>
+    <nav class="footer-links" aria-label="Footer navigation">
+      <a href="https://github.com/marcelolx/math/blob/main/rocket-combustion/entries/000-baseline.md" target="_blank" rel="noopener">View source</a>
+      <a href="../../../syntheses/">Syntheses</a>
+      <a href="../../../reviews/">Peer reviews</a>
+      <a href="../../../methodology/">Methodology</a>
+      <a href="https://github.com/marcelolx/math/commit/80296ab" target="_blank" rel="noopener">Build 80296ab</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

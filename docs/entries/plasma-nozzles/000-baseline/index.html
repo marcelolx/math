@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#fffbf6">
+<title>Entry 000: Quasi-1D Paraxial Magnetic Nozzle Baseline &amp;amp; Ideal-MHD Alfvén Detachment Optimum | Open Research Notebook</title>
+<meta name="description" content="Establish a verified fluid/paraxial magnetic nozzle baseline before adding resistive cross-field detachment or 2D MHD instabilities (such as Kelvin–Helmholtz shear layers and magne">
+<link rel="icon" type="image/svg+xml" href="../../../assets/favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../../assets/site.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false});"></script>
+</head>
+<body class="detail-page">
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="../../../">
+      <img src="../../../assets/favicon.svg" alt="" width="28" height="28">
+      <span>Open Research Notebook</span>
+    </a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="../../../" aria-current="page">Entries</a>
+      <a href="../../../syntheses/">Syntheses</a>
+      <a href="../../../reviews/">Peer reviews</a>
+      <a href="../../../methodology/">Methodology</a>
+      <a href="https://github.com/marcelolx/math" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="container">
+  <nav class="breadcrumbs" aria-label="Breadcrumb">
+    <a href="../../../">All entries</a>
+    <span aria-hidden="true">/</span>
+    <a href="../../../?category=plasma-nozzles">Plasma nozzles</a>
+    <span aria-hidden="true">/</span>
+    <span>Entry 000</span>
+  </nav>
+  <header class="article-header">
+    <h1>Quasi-1D Paraxial Magnetic Nozzle Baseline &amp; Ideal-MHD Alfvén Detachment Optimum</h1>
+    <p class="article-meta">
+      <span class="status" data-status="full">Audited · Review #3</span>
+      <span>Plasma Nozzles &amp; MHD Propulsion · Entry 000</span>
+      <span>2026-11-23</span>
+    </p>
+  </header>
+  <div class="article-layout">
+    <aside class="article-sidebar">
+      <section class="sidebar-section">
+        <h2>Verification &amp; links</h2>
+        <ul><li><a href="../../../reviews/">Peer review ledger (Review #3)</a></li><li><a href="https://github.com/marcelolx/math/commit/e115a12" target="_blank" rel="noopener">Hardening commit <code>e115a12</code></a></li><li><a href="https://github.com/marcelolx/math/blob/main/plasma-nozzles/sim/baseline_magnetic_nozzle.py" target="_blank" rel="noopener">Verification script</a></li><li><a href="../../../syntheses/plasma-nozzles/">Plasma nozzles synthesis</a></li><li><a href="https://github.com/marcelolx/math/blob/main/plasma-nozzles/entries/000-baseline.md" target="_blank" rel="noopener">Markdown source</a></li></ul>
+      </section>
+      <nav class="sidebar-section" aria-label="Track navigation">
+        <h2>Track navigation</h2>
+        <ul><li><a href="../../../entries/plasma-nozzles/001-mhd-kelvin-helmholtz/">Entry 001 &rarr;</a></li><li><a href="../../../?category=plasma-nozzles">All plasma nozzles entries</a></li></ul>
+      </nav>
+      <nav class="sidebar-section page-toc" aria-label="On this page"><h2>On this page</h2><ul><li class="toc-2"><a href="#1-target">1. Target</a></li><li class="toc-2"><a href="#2-the-math-assumptions">2. The Math &amp; Assumptions</a></li><li class="toc-3"><a href="#governing-quasi-1d-conservative-equations-exact-invariants">Governing Quasi-1D Conservative Equations &amp; Exact Invariants</a></li><li class="toc-3"><a href="#paraxial-divergence-efficiency-trade-off">Paraxial Divergence Efficiency Trade-Off</a></li><li class="toc-3"><a href="#intentional-simplifications">Intentional Simplifications</a></li><li class="toc-2"><a href="#3-the-verification">3. The Verification</a></li><li class="toc-3"><a href="#experiment-1-unsteady-hll-fv-solver-vs-exact-analytical-solution">Experiment 1 — Unsteady HLL FV Solver vs. Exact Analytical Solution (<span class="math-inline">$\gamma = 5/3, L_n = 2.5 R_0, z \in [0, 6]$</span>)</a></li><li class="toc-3"><a href="#experiment-2-optimal-throat-plasma-beta-across-geometry-polytropic-index">Experiment 2 — Optimal Throat Plasma Beta <span class="math-inline">$\beta_0^*$</span> Across Geometry &amp; Polytropic Index</a></li><li class="toc-2"><a href="#4-verdict-dead-ends">4. Verdict &amp; Dead Ends</a></li></ul></nav>
+    </aside>
+    <article class="article-body prose">
+      <h2 id="1-target">1. Target</h2>
+<p>Establish a verified fluid/paraxial magnetic nozzle baseline before adding resistive cross-field detachment or 2D MHD instabilities (such as Kelvin–Helmholtz shear layers and magnetic-field self-stretching):</p>
+<ol><li>Cross-verify an unsteady conservative 2nd-order HLL finite-volume Euler solver against the exact analytical supersonic Mach-area solution and exact axial thrust balance.</li><li>Quantify the <strong>Ideal-MHD Alfvén Detachment vs. Dipole Plume Divergence trade-off</strong>: find the optimal throat plasma beta <span class="math-inline">$\beta_0^* = 2\mu_0 p_0 / B_0^2$</span> that maximizes net axial magnetic thrust across nozzle aspect ratios (<span class="math-inline">$L_n/R_0$</span>) and electron polytropic indices (<span class="math-inline">$\gamma$</span>).</li></ol>
+<h2 id="2-the-math-assumptions">2. The Math &amp; Assumptions</h2>
+<h3 id="governing-quasi-1d-conservative-equations-exact-invariants">Governing Quasi-1D Conservative Equations &amp; Exact Invariants</h3>
+<p>Consider an axisymmetric solenoid/dipole-like magnetic flux tube conserving magnetic flux <span class="math-inline">$B(z) A(z) = B_0 A_0$</span>:</p>
+<div class="math-block">$$
+A(z) = \left(1 + \frac{z^2}{L_n^2}\right)^{3/2}, \qquad R(z) = \left(1 + \frac{z^2}{L_n^2}\right)^{3/4}
+$$</div>
+<p>In dimensionless throat units (<span class="math-inline">$\rho_0 = 1, c_{s0} = 1, R_0 = 1, p_0 = 1/\gamma$</span>, sonic throat <span class="math-inline">$M_0 = 1$</span>):</p>
+<div class="math-block">$$
+\frac{\partial (A\rho)}{\partial t} + \frac{\partial (A\rho u)}{\partial z} = 0, \qquad \frac{\partial (A\rho u)}{\partial t} + \frac{\partial [A(\rho u^2 + p)]}{\partial z} = p\frac{dA}{dz}, \qquad \frac{\partial (A E)}{\partial t} + \frac{\partial [A u(E + p)]}{\partial z} = 0
+$$</div>
+<p>Steady supersonic flow obeys the exact Mach-area law, exact axial thrust balance <span class="math-inline">$F_{\text{stream}}(z) = \dot{m}u + pA = F_0 + \int_0^z p\,dA$</span>, and ideal-MHD <strong>Alfvén Mach number</strong> scaling (Arefiev &amp; Breizman 2005):</p>
+<div class="math-block">$$
+M_A^2(z) = \frac{\mu_0 \rho u^2}{B^2} = M_{A0}^2\,u(z)\,A(z), \qquad M_{A0}^2 = \frac{\gamma}{2}\beta_0
+$$</div>
+<p>Plasma detaches cleanly when inertia overcomes magnetic tension at the <strong>Alfvén surface <span class="math-inline">$z_A$</span></strong> where <span class="math-inline">$M_A(z_A) = 1$</span>.</p>
+<h3 id="paraxial-divergence-efficiency-trade-off">Paraxial Divergence Efficiency Trade-Off</h3>
+<p>Along a flared dipole flux tube with wall slope <span class="math-inline">$\tan\theta_w(z) = dR/dz$</span>, conical plume divergence efficiency is <span class="math-inline">$\eta_{\text{div}}(z) = \frac{1}{2}(1 + \cos\theta_w(z))$</span>, giving net axial thrust at detachment:</p>
+<div class="math-block">$$
+F_{\text{net}}(\beta_0) = \eta_{\text{div}}(z_A)\,F_{\text{stream}}(z_A)
+$$</div>
+<ul><li><strong>Too high <span class="math-inline">$\beta_0$</span> (weak field):</strong> <span class="math-inline">$z_A \to 0$</span> (premature detachment <span class="math-inline">$\implies$</span> zero magnetic thrust gain).</li><li><strong>Too low <span class="math-inline">$\beta_0$</span> (over-strong field):</strong> <span class="math-inline">$z_A \gg L_n$</span> (plasma stays glued to sharply flaring dipole field lines <span class="math-inline">$\implies$</span> severe divergence loss can drop <span class="math-inline">$F_{\text{net}}$</span> <em>below</em> throat thrust <span class="math-inline">$F_0$</span>!).</li></ul>
+<h3 id="intentional-simplifications">Intentional Simplifications</h3>
+<ul><li>Quasi-1D paraxial fluid model (assumes frozen-in ideal MHD up to <span class="math-inline">$z_A$</span> and abrupt ballistic detachment at <span class="math-inline">$M_A = 1$</span>, without self-consistent 2D induced magnetic field deformation <span class="math-inline">$\mathbf{B}_{\text{ind}}$</span> or resistive slip <span class="math-inline">$\eta \neq 0$</span>).</li><li><strong>Paraxial &amp; abrupt-detachment caveats:</strong> At the near-isothermal <span class="math-inline">$\gamma = 1.12$</span> optimum (<span class="math-inline">$z_A = 12.55 R_0$</span>), the dipole edge-line wall angle reaches <span class="math-inline">$\theta_w \approx 53^\circ$</span>, exceeding strict paraxial/slender-tube validity. Furthermore, <span class="math-inline">$F_{\text{net}} = \eta_{\text{div}}(z_A) F_{\text{stream}}(z_A)$</span> discards residual thermal enthalpy downstream of <span class="math-inline">$M_A = 1$</span> (which penalizes high-<span class="math-inline">$\beta$</span> early detachment), and evaluating <span class="math-inline">$\eta_{\text{div}}$</span> at the outermost edge field line provides an upper bound on flux-weighted plume divergence loss.</li></ul>
+<h2 id="3-the-verification">3. The Verification</h2>
+<p>Reproduce from the repo root:</p>
+<pre><code class="language-bash">uv run python plasma-nozzles/sim/baseline_magnetic_nozzle.py</code></pre>
+<h3 id="experiment-1-unsteady-hll-fv-solver-vs-exact-analytical-solution">Experiment 1 — Unsteady HLL FV Solver vs. Exact Analytical Solution (<span class="math-inline">$\gamma = 5/3, L_n = 2.5 R_0, z \in [0, 6]$</span>)</h3>
+<div class="table-wrap"><table><thead><tr><th style="text-align:center">Grid <span class="math-inline">$N$</span></th><th style="text-align:center">Rel. Err <span class="math-inline">$M(z)$</span></th><th style="text-align:center">Rel. Err <span class="math-inline">$u(z)$</span></th><th style="text-align:center">Rel. Err <span class="math-inline">$F_{\text{stream}}$</span></th><th style="text-align:center">Mass Flux Err</th><th style="text-align:center">Thrust-Balance Err</th></tr></thead><tbody><tr><td style="text-align:center"><span class="math-inline">$100$</span></td><td style="text-align:center"><span class="math-inline">$3.96\times 10^{-3}$</span></td><td style="text-align:center"><span class="math-inline">$2.24\times 10^{-3}$</span></td><td style="text-align:center"><span class="math-inline">$1.22\times 10^{-2}$</span></td><td style="text-align:center"><span class="math-inline">$1.26\times 10^{-2}$</span></td><td style="text-align:center"><span class="math-inline">$1.24\times 10^{-2}$</span></td></tr><tr><td style="text-align:center"><span class="math-inline">$200$</span></td><td style="text-align:center"><span class="math-inline">$2.12\times 10^{-3}$</span></td><td style="text-align:center"><span class="math-inline">$1.15\times 10^{-3}$</span></td><td style="text-align:center"><span class="math-inline">$5.95\times 10^{-3}$</span></td><td style="text-align:center"><span class="math-inline">$6.27\times 10^{-3}$</span></td><td style="text-align:center"><span class="math-inline">$6.20\times 10^{-3}$</span></td></tr><tr><td style="text-align:center"><span class="math-inline">$400$</span></td><td style="text-align:center"><span class="math-inline">$1.08\times 10^{-3}$</span></td><td style="text-align:center"><span class="math-inline">$6.02\times 10^{-4}$</span></td><td style="text-align:center"><span class="math-inline">$2.83\times 10^{-3}$</span></td><td style="text-align:center"><span class="math-inline">$3.11\times 10^{-3}$</span></td><td style="text-align:center"><span class="math-inline">$3.08\times 10^{-3}$</span></td></tr></tbody></table></div>
+<p><em>(Clean <span class="math-inline">$O(\Delta z)$</span> halving of error per <span class="math-inline">$2\times$</span> refinement; inlet starts at <span class="math-inline">$u_{\text{in}} = 1.0002\,c_{s0}$</span> and the maximum discretization error sits at the outflow boundary with monotonic mass-flux drift from the non-well-balanced cell-centered source discretization.)</em></p>
+<figure class="md-figure"><a href="../../../assets/figures/plasma-nozzles/baseline_nozzle_verification.png" target="_blank" rel="noopener"><img src="../../../assets/figures/plasma-nozzles/baseline_nozzle_verification.png" alt="Conservative HLL PDE Verification and Magnetic Expansion vs Divergence Trade-Off" loading="lazy"></a><figcaption>Conservative HLL PDE Verification and Magnetic Expansion vs Divergence Trade-Off</figcaption></figure>
+<h3 id="experiment-2-optimal-throat-plasma-beta-across-geometry-polytropic-index">Experiment 2 — Optimal Throat Plasma Beta <span class="math-inline">$\beta_0^*$</span> Across Geometry &amp; Polytropic Index</h3>
+<div class="table-wrap"><table><thead><tr><th style="text-align:center"><span class="math-inline">$\gamma$</span></th><th style="text-align:center">Nozzle <span class="math-inline">$L_n/R_0$</span></th><th style="text-align:center">Optimal <span class="math-inline">$\beta_0^*$</span></th><th style="text-align:center">Optimal <span class="math-inline">$M_{A0}^*$</span></th><th style="text-align:center">Detachment <span class="math-inline">$z_A^*/R_0$</span></th><th style="text-align:center"><span class="math-inline">$M(z_A^*)$</span></th><th style="text-align:center"><span class="math-inline">$\eta_{\text{div}}(z_A^*)$</span></th><th style="text-align:center">Net Axial Thrust Gain</th></tr></thead><tbody><tr><td style="text-align:center"><span class="math-inline">$5/3$</span> (adiabatic)</td><td style="text-align:center"><span class="math-inline">$1.5$</span></td><td style="text-align:center"><span class="math-inline">$0.4621$</span></td><td style="text-align:center"><span class="math-inline">$0.621$</span></td><td style="text-align:center"><span class="math-inline">$0.96$</span></td><td style="text-align:center"><span class="math-inline">$2.13$</span></td><td style="text-align:center"><span class="math-inline">$0.931$</span></td><td style="text-align:center"><strong><span class="math-inline">$1.023\times$</span> (+2.3%)</strong></td></tr><tr><td style="text-align:center"><span class="math-inline">$5/3$</span> (adiabatic)</td><td style="text-align:center"><span class="math-inline">$2.5$</span></td><td style="text-align:center"><span class="math-inline">$0.1561$</span></td><td style="text-align:center"><span class="math-inline">$0.361$</span></td><td style="text-align:center"><span class="math-inline">$3.20$</span></td><td style="text-align:center"><span class="math-inline">$3.55$</span></td><td style="text-align:center"><span class="math-inline">$0.928$</span></td><td style="text-align:center"><strong><span class="math-inline">$1.092\times$</span> (+9.2%)</strong></td></tr><tr><td style="text-align:center"><span class="math-inline">$5/3$</span> (adiabatic)</td><td style="text-align:center"><span class="math-inline">$4.0$</span></td><td style="text-align:center"><span class="math-inline">$0.0648$</span></td><td style="text-align:center"><span class="math-inline">$0.232$</span></td><td style="text-align:center"><span class="math-inline">$7.57$</span></td><td style="text-align:center"><span class="math-inline">$5.00$</span></td><td style="text-align:center"><span class="math-inline">$0.950$</span></td><td style="text-align:center"><strong><span class="math-inline">$1.149\times$</span> (+14.9%)</strong></td></tr><tr><td style="text-align:center"><span class="math-inline">$1.30$</span> (partial heat)</td><td style="text-align:center"><span class="math-inline">$2.5$</span></td><td style="text-align:center"><span class="math-inline">$0.0340$</span></td><td style="text-align:center"><span class="math-inline">$0.149$</span></td><td style="text-align:center"><span class="math-inline">$6.21$</span></td><td style="text-align:center"><span class="math-inline">$4.17$</span></td><td style="text-align:center"><span class="math-inline">$0.870$</span></td><td style="text-align:center"><strong><span class="math-inline">$1.208\times$</span> (+20.8%)</strong></td></tr><tr><td style="text-align:center"><strong><span class="math-inline">$1.12$</span> (near-isothermal)</strong></td><td style="text-align:center"><span class="math-inline">$2.5$</span></td><td style="text-align:center"><strong><span class="math-inline">$0.0043$</span></strong></td><td style="text-align:center"><span class="math-inline">$0.049$</span></td><td style="text-align:center"><span class="math-inline">$12.55$</span></td><td style="text-align:center"><span class="math-inline">$4.44$</span></td><td style="text-align:center"><span class="math-inline">$0.800$</span></td><td style="text-align:center"><strong><span class="math-inline">$1.368\times$</span> (+36.8%)</strong></td></tr></tbody></table></div>
+<figure class="md-figure"><a href="../../../assets/figures/plasma-nozzles/baseline_detachment_optimum.png" target="_blank" rel="noopener"><img src="../../../assets/figures/plasma-nozzles/baseline_detachment_optimum.png" alt="Optimal Throat Plasma Beta Across Aspect Ratio and Polytropic Index" loading="lazy"></a><figcaption>Optimal Throat Plasma Beta Across Aspect Ratio and Polytropic Index</figcaption></figure>
+<p>Full metrics: <a href="https://github.com/marcelolx/math/blob/main/plasma-nozzles/results/baseline_metrics.json" target="_blank" rel="noopener"><code>../results/baseline_metrics.json</code></a>.</p>
+<h2 id="4-verdict-dead-ends">4. Verdict &amp; Dead Ends</h2>
+<ul><li><strong>Over-magnetizing a dipole nozzle destroys net thrust:</strong> For <span class="math-inline">$\beta_0 \ll \beta_0^*$</span>, the plasma remains magnetized past the rapid dipole flare (<span class="math-inline">$R \propto z^{3/2}$</span>), driving <span class="math-inline">$\eta_{\text{div}}$</span> down so hard that net axial thrust drops <em>below</em> the bare throat thrust (<span class="math-inline">$F_{\text{net}}/F_0 &lt; 1$</span>)!</li><li><strong>Electron thermodynamics is a <span class="math-inline">$4\times$</span> lever:</strong> Keeping electrons near-isothermal (<span class="math-inline">$\gamma = 1.12$</span>, via parallel thermal conduction from the core) quadruples magnetic thrust augmentation from <strong>+9.2%</strong> to <strong>+36.8%</strong> at <span class="math-inline">$L_n = 2.5 R_0$</span>, but shifts the required optimal throat beta downward by <span class="math-inline">$36\times$</span> (<span class="math-inline">$\beta_0^*: 0.156 \to 0.0043$</span>).</li><li><strong>Next hypothesis (<code>001</code>):</strong> Move to <strong>2D Resistive MHD / Induced Magnetic Field Detachment</strong>—solving the coupled plasma-flow + Grad–Shafranov / magnetic-diffusion equations to test how finite magnetic Reynolds number <span class="math-inline">$R_m$</span> and self-induced diamagnetic currents deform the dipole field and change the true detachment efficiency!</li></ul>
+    </article>
+  </div>
+</main>
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <p><strong>marcelolx/math</strong> — Open-notebook computational physics &amp; engineering research. Code under MIT; notes &amp; figures under CC BY 4.0.</p>
+    <nav class="footer-links" aria-label="Footer navigation">
+      <a href="https://github.com/marcelolx/math/blob/main/plasma-nozzles/entries/000-baseline.md" target="_blank" rel="noopener">View source</a>
+      <a href="../../../syntheses/">Syntheses</a>
+      <a href="../../../reviews/">Peer reviews</a>
+      <a href="../../../methodology/">Methodology</a>
+      <a href="https://github.com/marcelolx/math/commit/80296ab" target="_blank" rel="noopener">Build 80296ab</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
